@@ -56,13 +56,14 @@ function depenetrate(p: Body, boxes: Box[]) {
 
 function moveAxis(p: Body, boxes: Box[], ax: 'x' | 'z', d: number, canStep: boolean) {
   if (!d) return;
+  const start = p[ax];
   p[ax] += d;
   for (const b of boxes) {
     if (!hits(b, p.x, p.y + 1e-3, p.z, p.r, p.h - 2e-3)) continue;
     const up = b.y1 - p.y;
     if (canStep && up <= STEP_UP && fits(boxes, p.x, b.y1 + 1e-3, p.z, p.r, p.h)) { p.y = b.y1 + 1e-3; continue; }
     const lo = ax === 'x' ? b.x0 : b.z0, hi = ax === 'x' ? b.x1 : b.z1;
-    p[ax] = d > 0 ? lo - p.r - 1e-4 : hi + p.r + 1e-4;
+    p[ax] = d > 0 ? Math.max(start, lo - p.r - 1e-4) : Math.min(start, hi + p.r + 1e-4); // jamais plus loin en arrière que le départ
     if (ax === 'x') p.vx = 0; else p.vz = 0;
   }
 }

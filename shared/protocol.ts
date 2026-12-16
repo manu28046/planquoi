@@ -6,7 +6,7 @@ export interface Settings { mode: string; map: string; duration: number; hide: n
 
 export interface PlayerView { id: number; name: string; look: Look; level: number; role: Role; alive: boolean; ko: boolean; form: string; online: boolean; wins: number }
 export interface DecoyView { id: number; type: string; x: number; y: number; z: number; yaw: number }
-export interface MeView { hp: number; max: number; cds: Record<string, number>; koUntil: number; dashUntil: number; unlocked: boolean }
+export interface MeView { hp: number; max: number; cds: Record<string, number>; koUntil: number; dashUntil: number; unlocked: boolean; /** agent double, et s'il lui reste sa fausse mort */ agent: boolean; spare: boolean; /** prochaine forme imposée (mode Roulette) */ nextForm: number }
 export interface RoomView {
   code: string; host: number; you: number; phase: Phase; settings: Settings; seed: number;
   /** horodatages serveur (ms) */ now: number; endsAt: number; blindUntil: number; event: { id: string; until: number } | null;
@@ -25,7 +25,7 @@ export type Fx =
   | { k: 'hurt'; id: number } | { k: 'found'; id: number; by: number; text: string; x: number; y: number; z: number }
   | { k: 'form'; id: number; type: string } | { k: 'squeak'; id: number; n: number; x: number; y: number; z: number; show: boolean }
   | { k: 'emote'; id: number; n: number } | { k: 'dash'; id: number } | { k: 'honk'; id: number; x: number; y: number; z: number } | { k: 'hop' }
-  | { k: 'sonar'; heat: number; id: number } | { k: 'reveal'; ids: number[] } | { k: 'decoy'; x: number; y: number; z: number } | { k: 'ko'; id: number }
+  | { k: 'sonar'; heat: number; id: number } | { k: 'reveal'; ids: number[] } | { k: 'vanish'; id: number; x: number; y: number; z: number } | { k: 'bonus'; s: number } | { k: 'decoy'; x: number; y: number; z: number } | { k: 'ko'; id: number }
   | { k: 'toggle'; i: number; on: boolean } | { k: 'event'; id: string } | { k: 'info'; text: string };
 
 export interface Ack { ok: boolean; error?: string; code?: string }

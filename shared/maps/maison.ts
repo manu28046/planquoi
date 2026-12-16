@@ -137,6 +137,7 @@ const GARDEN = ['flower', 'gnome', 'can', 'mushroom', 'pumpkin', 'ball'];
 
 export const maison: MapDef = {
   id: 'maison', name: 'Maison Géante', tagline: 'Tu mesures 12 cm. Bonne chance avec les chaises.',
+  density: 0.58,
   bounds: { x0: -40, x1: 40, y0: -1, y1: 40, z0: -30, z1: 36.3 },
   solids: [{ x0: -60, x1: 60, y0: -4, y1: 0, z0: -50, z1: 60 }, ...b.solids],
   visuals: b.visuals,

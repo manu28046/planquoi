@@ -5,7 +5,8 @@ import { io, type Socket } from 'socket.io-client';
 import type { AddressInfo } from 'node:net';
 import { createGameServer } from '../server/app.ts';
 import { buildWorld, type World } from '../shared/world.ts';
-import { mapById } from '../shared/maps/index.ts';
+import { modeById } from '../shared/modes.ts';
+import { mapById, MAPS } from '../shared/maps/index.ts';
 import { PROPS } from '../shared/props.ts';
 import { HUNTER, PROTOCOL } from '../shared/rules.ts';
 import type { Ack, Fx, Results, RoomView, Snap } from '../shared/protocol.ts';
@@ -46,7 +47,7 @@ async function begin(bots: Bot[]) {
 }
 const hunting = (b: Bot[]) => until(() => b.every(x => x.st.phase === 'hunt'), 'chasse');
 /** Amène un bot près d'un point en lignes droites, sans collision à gérer : on téléporte par petits pas valides. */
-const world = (b: Bot): World => buildWorld(mapById(b.st.settings.map), b.st.seed);
+const world = (b: Bot): World => buildWorld(mapById(b.st.settings.map), b.st.seed, modeById(b.st.settings.mode).kinds);
 
 test('salon : 12 joueurs entrent, le 13e est refusé, codes invalides refusés', async t => {
   const { url, bots, code } = await setup(t, 12, {}, { hunters: 0 });
@@ -183,6 +184,38 @@ test('capacités : leurre, turbo, provocation, flair, klaxon et temps de recharg
   p.s.emit('ability', 'dash'); p.s.emit('ability', 'dash'); p.s.emit('taunt'); h.s.emit('ability', 'sonar'); await sleep(250); h.s.emit('ability', 'honk'); await sleep(1100); h.s.emit('ability', 'honk'); await sleep(200);
   assert.equal(h.fx.filter(f => f.k === 'dash').length, 1); assert.equal(h.fx.filter(f => f.k === 'sonar').length, 1); assert.equal(p.fx.filter(f => f.k === 'sonar').length, 0); assert.ok(props.some(q => h.fx.some(f => f.k === 'sonar' && f.id === q.st.you))); assert.ok(!p.fx.some(f => f.k === 'reveal'));
   assert.equal(h.fx.filter(f => f.k === 'honk').length, 1); assert.ok(h.fx.some(f => f.k === 'squeak'));
+});
+
+test('double agent : la première élimination est une fausse mort, la seconde est la bonne', async t => {
+  const { bots } = await setup(t, 2, { hide: 0.2, duration: 60 }, { mode: 'agent' });
+  const { hunters: [h], props: [p] } = await begin(bots); await hunting(bots);
+  assert.ok(p.st.me.agent && p.st.me.spare && !h.st.me.agent);
+  const down = async () => { await walk(p, [[3, 16]]); for (let i = 0; i < 8; i++) { h.shootAt(p.pos[0], 0.5, p.pos[2]); await sleep(400); if (h.fx.some(f => f.k === 'vanish') !== !p.st.me.spare || !p.st.me.spare && p.pos[2] < 12 || !p.me.alive) break; } };
+  await down(); assert.ok(h.fx.some(f => f.k === 'vanish')); assert.ok(p.me.alive && !p.st.me.spare); assert.ok(p.pos[2] < 12, 'réapparu dans la maison');
+  h.fx = []; await walk(p, [[3, 16]]); for (let i = 0; i < 8 && p.me.alive; i++) { h.shootAt(p.pos[0], 0.5, p.pos[2]); await sleep(400); }
+  assert.ok(!p.me.alive && h.fx.some(f => f.k === 'found'));
+});
+
+test('roulette : forme imposée, transformation manuelle refusée', async t => {
+  const { bots } = await setup(t, 3, { hide: 6, duration: 60 }, { mode: 'roulette' }); const { props } = await begin(bots);
+  await until(() => props.every(p => PROPS[p.me.form]), 'formes imposées'); const p = props[0], f = p.me.form;
+  const w = world(p), i = w.decor.findIndex(d => near(p, d) && d.type !== f); if (i >= 0) p.s.emit('transform', i); await sleep(200); assert.equal(p.me.form, f);
+});
+
+test('contre-la-montre : trouver un Bidule rend du temps ; clones : trois types d’objets', async t => {
+  const { bots } = await setup(t, 3, { hide: 0.2 }, { mode: 'rush' }); const { hunters: [h], props } = await begin(bots); await hunting(bots); await sleep(80);
+  const end = h.st.endsAt; assert.ok(end - Date.now() < 75_500); await walk(props[0], [[3, 16]]);
+  for (let i = 0; i < 8 && props[0].me.alive; i++) { h.shootAt(props[0].pos[0], 0.5, props[0].pos[2]); await sleep(400); } assert.equal(h.st.endsAt, end + 20_000);
+  for (const m of MAPS) assert.ok(new Set(buildWorld(m, 5, 3).decor.map(d => d.type)).size <= 3);
+});
+
+test('chaque carte se joue : manche lancée, départs valides, décor présent', async t => {
+  const { bots } = await setup(t, 5, { hide: 0.3, duration: 0.6 });
+  for (const m of MAPS) {
+    bots[0].s.emit('settings', { map: m.id }); await until(() => bots.every(b => b.st.settings.map === m.id), 'carte choisie'); await begin(bots);
+    const p = bots.find(b => b.me.role === 'prop')!, c = p.corrections; p.move(p.pos[0] + 0.1, p.pos[1], p.pos[2]); await sleep(120); assert.equal(p.corrections, c);
+    await until(() => bots.every(b => b.st.phase === 'lobby'), 'fin de manche', 8000);
+  }
 });
 
 test('hôte parti : un autre prend le relais ; chat séparé par camp en manche', async t => {

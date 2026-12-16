@@ -18,7 +18,7 @@ interface Player {
   role: Role; firstRole: Role; alive: boolean; form: string; hp: number; wins: number; hunts: number; lastHunt: number;
   x: number; y: number; z: number; yaw: number; pitch: number; hist: [number, number, number, number][];
   groundY: number; budget: number; lastMove: number; corr: number; // anti-triche déplacement
-  cds: Record<string, number>; koUntil: number; dashUntil: number; nextSqueak: number; reviveAt: number; foundAt: number; st: Stats; lastChat: number; lastEmote: number;
+  cds: Record<string, number>; koUntil: number; dashUntil: number; nextSqueak: number; reviveAt: number; foundAt: number; st: Stats; lastChat: number; lastEmote: number; agent: boolean; spare: boolean; nextForm: number;
 }
 interface Decoy { id: number; owner: number; type: string; x: number; y: number; z: number; yaw: number; box: Box }
 
@@ -56,7 +56,7 @@ export class Room {
     } else {
       if (this.players.length >= this.settings.max) return 'Ce salon est complet.';
       p = { id: this.nextId++, token, sock, name: '', look: { color: 0, hat: 0, face: 0 }, level: 1, offAt: 0, joinedAt: now, role: 'none', firstRole: 'none', alive: false, form: 'blob', hp: 0, wins: 0, hunts: 0, lastHunt: 0,
-        x: 0, y: 0, z: 0, yaw: 0, pitch: 0, hist: [], groundY: 0, budget: 1, lastMove: now, corr: 0, cds: {}, koUntil: 0, dashUntil: 0, nextSqueak: 0, reviveAt: 0, foundAt: 0, st: emptyStats(), lastChat: 0, lastEmote: 0 };
+        x: 0, y: 0, z: 0, yaw: 0, pitch: 0, hist: [], groundY: 0, budget: 1, lastMove: now, corr: 0, cds: {}, koUntil: 0, dashUntil: 0, nextSqueak: 0, reviveAt: 0, foundAt: 0, st: emptyStats(), lastChat: 0, lastEmote: 0, agent: false, spare: false, nextForm: 0 };
       this.players.push(p);
     }
     this.setLook(p, hello);
@@ -144,7 +144,7 @@ export class Room {
     for (const p of [...this.players]) if (!p.sock) this.drop(p);
     if (!this.players.length) return;
     this.mode = modeById(this.settings.mode); this.seed = Math.floor(Math.random() * 2 ** 31);
-    this.world = buildWorld(mapById(this.settings.map), this.seed);
+    this.world = buildWorld(mapById(this.settings.map), this.seed, this.mode.kinds);
     this.decoys = []; this.toggles.clear(); this.event = null; this.lastEvents = []; this.blindUntil = 0;
     this.solo = this.players.length === 1;
     const n = this.players.length;
@@ -154,7 +154,7 @@ export class Room {
     const spawns = [...this.world.map.propSpawns].sort(() => Math.random() - 0.5);
     this.phase = 'hide';
     order.forEach((p, i) => {
-      p.st = emptyStats(); p.reviveAt = 0; p.foundAt = 0; p.cds = {};
+      p.st = emptyStats(); p.reviveAt = 0; p.foundAt = 0; p.cds = {}; p.agent = p.spare = false; p.nextForm = now + 3000;
       const role: Role = i < nh ? 'hunter' : 'prop';
       if (role === 'hunter') { p.hunts++; p.lastHunt = now; }
       p.firstRole = role;
@@ -162,6 +162,7 @@ export class Room {
       [p.x, p.y, p.z] = s; p.yaw = Math.random() * 6.28;
       this.setRole(p, role, now);
     });
+    if (this.mode.agents) { const ps = order.slice(nh).sort(() => Math.random() - 0.5); ps.slice(0, Math.max(1, Math.round(ps.length / 3))).forEach(p => { p.agent = p.spare = true; }); }
     this.endsAt = now + (this.solo ? 0 : this.tm.hide ?? this.settings.hide) * 1000;
     this.dirty = true;
   }
@@ -179,12 +180,13 @@ export class Room {
 
     if (this.phase === 'hide' && now >= this.endsAt) {
       this.phase = 'hunt'; this.huntStart = now; this.dirty = true;
-      this.endsAt = now + (this.tm.duration ?? (this.solo ? 600 : this.settings.duration)) * 1000;
+      this.endsAt = now + (this.tm.duration ?? (this.solo ? 600 : this.mode.rush?.start ?? this.settings.duration)) * 1000;
       this.nextEvent = now + 14_000 / this.tm.speed; this.nextWave = now + ((this.mode.waves?.seek ?? 0) * 1000) / this.tm.speed;
       for (const p of this.players) p.nextSqueak = now + (R.SQUEAK.start * (0.7 + Math.random() * 0.5)) * 1000;
       if (!this.solo) this.say('Les Fouineurs sont lâchés !');
     } else if (this.phase === 'hunt') this.hunt(now);
     else if (this.phase === 'end' && now >= this.endsAt) this.toLobby();
+    if (this.mode.roulette && (this.phase === 'hide' || this.phase === 'hunt')) for (const p of this.players) if (p.role === 'prop' && p.alive && now >= p.nextForm) this.spin(p, now);
     if (this.event && now >= this.event.until) this.endEvent();
 
     if (this.phase !== 'lobby') this.snapshots(now);
@@ -293,32 +295,42 @@ export class Room {
 
   private transform(p: Player, i: any, now: number) {
     const d = this.world.decor[i as number];
-    if (p.role !== 'prop' || !p.alive || !d || d.type === p.form) return;
+    if (p.role !== 'prop' || !p.alive || !d || d.type === p.form || this.mode.roulette) return;
     const def = PROPS[d.type], me = this.dims(p);
     if (Math.hypot(d.x - p.x, d.y + def.h / 2 - p.y - me.h / 2, d.z - p.z) > R.TRANSFORM.range + def.r + me.r + 1) return;
     if ((p.cds.transform ?? 0) > now + 60) return;
     const spot = unstick(this.world.boxes, p.x, p.y, p.z, def.r, def.h);
     if (!spot) return void p.sock?.emit('fx', { k: 'info', text: 'Pas la place ici, recule un peu.' } satisfies Fx);
     this.ready(p, 'transform', R.TRANSFORM.cooldown, now);
+    this.become(p, d.type, spot);
+  }
+  private become(p: Player, type: string, spot: { x: number; y: number; z: number }) {
     const ratio = p.hp / this.maxHp(p);
-    p.form = d.type; p.hp = Math.max(1, Math.round(ratio * def.hp)); p.st.transforms++;
+    p.form = type; p.hp = Math.max(1, Math.round(ratio * PROPS[type].hp)); p.st.transforms++; this.dirty = true;
     Object.assign(p, spot); this.correct(p, true);
-    this.fxSeen(p, { k: 'form', id: p.id, type: d.type });
+    this.fxSeen(p, { k: 'form', id: p.id, type });
+  }
+  /** Mode Roulette : forme imposée, parmi les objets présents sur la carte et qui tiennent à cet endroit. */
+  private spin(p: Player, now: number) {
+    p.nextForm = now + this.mode.roulette! * 1000; this.dirty = true;
+    const types = [...new Set(this.world.decor.map(d => d.type))].filter(t => t !== p.form).sort(() => Math.random() - 0.5);
+    for (const t of types) { const spot = unstick(this.world.boxes, p.x, p.y, p.z, PROPS[t].r, PROPS[t].h); if (spot) return this.become(p, t, spot); }
   }
   private ability(p: Player, name: any, now: number) {
     if (!p.alive || this.frozen(p, now)) return;
     const A = R.ABILITIES;
     if (p.role === 'prop') {
       if (name === 'dash' && this.ready(p, 'dash', A.dash.cd, now)) { p.dashUntil = now + A.dash.dur * 1000; this.fxSeen(p, { k: 'dash', id: p.id }); }
-      if (name === 'decoy' && PROPS[p.form] && this.ready(p, 'decoy', A.decoy.cd, now)) {
-        const { r, h } = this.dims(p); // un leurre à la fois par joueur ; on le traverse, seuls les tirs le touchent
-        this.decoys = this.decoys.filter(d => d.owner !== p.id);
+      if (name === 'decoy' && PROPS[p.form] && this.ready(p, 'decoy', p.agent ? A.agentDecoy.cd : A.decoy.cd, now)) {
+        const { r, h } = this.dims(p); // on le traverse, seuls les tirs le touchent
+        const mine = this.decoys.filter(d => d.owner === p.id), max = p.agent ? A.agentDecoy.max : 1;
+        if (mine.length >= max) this.decoys = this.decoys.filter(d => d !== mine[0]);
         this.decoys.push({ id: this.decoyId++, owner: p.id, type: p.form, x: r3(p.x), y: r3(p.groundY), z: r3(p.z), yaw: r3(p.yaw), box: boxAt(p.x, p.groundY, p.z, r, h) });
       }
     } else if (this.phase === 'hunt') {
       if (name === 'sonar' && this.ready(p, 'sonar', A.sonar.cd, now)) {
         const near = this.players.filter(q => q.role === 'prop' && q.alive).map(q => ({ id: q.id, d: Math.hypot(q.x - p.x, q.y - p.y, q.z - p.z) })).sort((a, b) => a.d - b.d)[0];
-        if (near) p.sock?.emit('fx', { k: 'sonar', heat: near.d < 6 ? 3 : near.d < 12 ? 2 : near.d < 25 ? 1 : 0, id: near.id } satisfies Fx);
+        if (near) p.sock?.emit('fx', { k: 'sonar', heat: near.d < 6 ? 3 : near.d < 12 ? 2 : near.d < 25 ? 1 : 0, id: near.d < 25 ? near.id : 0 } satisfies Fx);
       }
       if (name === 'honk' && this.unlocked(now) && this.ready(p, 'honk', A.honk.cd, now)) {
         this.fx({ k: 'honk', id: p.id, x: r3(p.x), y: r3(p.y), z: r3(p.z) });
@@ -375,8 +387,16 @@ export class Room {
     return [p.x, p.y, p.z];
   }
   private found(q: Player, by: Player, now: number) {
+    if (q.spare) { // fausse mort de l'agent double : il réapparaît loin des Fouineurs
+      q.spare = false; this.fx({ k: 'vanish', id: q.id, x: r3(q.x), y: r3(q.y), z: r3(q.z) });
+      const hs = this.players.filter(h => h.role === 'hunter'), far = (s: number[]) => Math.min(...hs.map(h => Math.hypot(h.x - s[0], h.z - s[2])));
+      [q.x, q.y, q.z] = [...this.world.map.propSpawns].sort((a, b) => far(b) - far(a))[0];
+      q.form = 'blob'; q.hp = this.maxHp(q); q.hist = []; q.groundY = q.y; q.cds.transform = 0; q.nextSqueak = now + 15_000; this.correct(q); this.dirty = true;
+      return this.say('Raté ! C’était un agent double, il s’est éclipsé.');
+    }
     q.hp = 0; q.alive = false; q.foundAt = now; by.st.finds++;
     this.fx({ k: 'found', id: q.id, by: by.id, text: foundText(q.name, by.name, q.form), x: r3(q.x), y: r3(q.y), z: r3(q.z) });
+    if (this.mode.rush && this.players.some(p => p.role === 'prop' && p.alive)) { this.endsAt += this.mode.rush.bonus * 1000; this.fx({ k: 'bonus', s: this.mode.rush.bonus }); this.dirty = true; }
     if (this.mode.infect) q.reviveAt = now + 3000;
     this.checkEnd(now);
   }
@@ -406,7 +426,7 @@ export class Room {
       code: this.code, host: this.host, you: p.id, phase: this.phase, settings: this.settings, seed: this.seed, now, endsAt: this.endsAt, blindUntil: this.blindUntil, event: this.event, solo: this.solo,
       players: this.players.map(q => ({ id: q.id, name: q.name, look: q.look, level: q.level, role: q.reviveAt ? 'hunter' : q.role, alive: q.alive, ko: now < q.koUntil, form: blind && q.role === 'prop' ? 'blob' : q.form, online: !!q.sock, wins: q.wins })),
       decoys: blind ? [] : this.decoys.map(({ id, type, x, y, z, yaw }) => ({ id, type, x, y, z, yaw })),
-      me: { hp: p.hp, max: this.maxHp(p), cds: p.cds, koUntil: p.koUntil, dashUntil: p.dashUntil, unlocked: this.unlocked(now) },
+      me: { hp: p.hp, max: this.maxHp(p), cds: p.cds, koUntil: p.koUntil, dashUntil: p.dashUntil, unlocked: this.unlocked(now), agent: p.agent, spare: p.spare, nextForm: this.mode.roulette ? p.nextForm : 0 },
       toggles: [...this.toggles.keys()],
     };
   }

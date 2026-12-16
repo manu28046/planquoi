@@ -5,12 +5,20 @@ export interface ModeDef {
   /** un seul Fouineur au départ, quel que soit le nombre de joueurs */ oneHunter?: boolean;
   /** événements aléatoires toujours actifs */ events?: boolean;
   /** alternance recherche / yeux bandés, en secondes */ waves?: { seek: number; blind: number };
+  /** contre-la-montre : durée de départ et secondes gagnées par Bidule trouvé */ rush?: { start: number; bonus: number };
+  /** toutes les N secondes, chaque Bidule devient un objet au hasard (il ne choisit pas) */ roulette?: number;
+  /** nombre de types d'objets dans toute la carte */ kinds?: number;
+  /** un Bidule sur trois est agent double */ agents?: boolean;
 }
 export const MODES: ModeDef[] = [
   { id: 'classic', name: 'Classique', tagline: 'Survivre ou tout fouiller', desc: 'Les Bidules tiennent jusqu’au bout du chrono. Les Fouineurs doivent tous les trouver.' },
   { id: 'infection', name: 'Infection', tagline: 'Trouvé ? Tu changes de camp', desc: 'Un seul Fouineur au départ. Chaque Bidule trouvé le rejoint. Le dernier caché gagne.', infect: true, oneHunter: true },
   { id: 'waves', name: 'Cache-cache', tagline: '1, 2, 3… on bouge !', desc: 'Les Fouineurs cherchent 35 s, puis se bandent les yeux 9 s : tout le monde change de cachette.', waves: { seek: 35, blind: 9 } },
   { id: 'chaos', name: 'Chaos', tagline: 'La maison devient folle', desc: 'Les règles du Classique, avec un événement absurde toutes les 20 secondes environ.', events: true },
+  { id: 'agent', name: 'Double agent', tagline: 'Trouvé ? Pas si sûr', desc: 'Un Bidule sur trois est agent double, en secret : il pose jusqu’à 3 leurres et, la première fois qu’on le trouve, il s’éclipse à l’autre bout de la carte.', agents: true },
+  { id: 'roulette', name: 'Roulette', tagline: 'Tu ne choisis pas ta forme', desc: 'Toutes les 18 secondes, chaque Bidule devient un objet au hasard. Pastèque dans la salle de bain ? Débrouille-toi.', roulette: 18 },
+  { id: 'clones', name: 'Clones', tagline: 'Trois objets, partout', desc: 'La carte ne contient que trois sortes d’objets. Tout le monde se ressemble, les Fouineurs deviennent fous.', kinds: 3 },
+  { id: 'rush', name: 'Contre-la-montre', tagline: '75 secondes, et ça presse', desc: 'Les Fouineurs n’ont que 75 secondes, mais chaque Bidule trouvé leur en rend 20.', rush: { start: 75, bonus: 20 } },
 ];
 export const modeById = (id: string) => MODES.find(m => m.id === id) ?? MODES[0];
 

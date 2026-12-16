@@ -6,6 +6,7 @@ import { box as pbox, type Prim } from '../prims.ts';
 export const SKY = 60;
 interface Opt { r?: number; bounce?: boolean; hidden?: boolean }
 export class Builder {
+  /** devant chaque porte, rien ne doit apparaître */ clear: { x0: number; z0: number; x1: number; z1: number }[] = [];
   solids: Box[] = []; visuals: Prim[] = [];
   /** Bloc solide centré en x,z, posé à la hauteur y. */
   block(x: number, y: number, z: number, w: number, h: number, d: number, c: string, o: Opt = {}) {
@@ -24,6 +25,23 @@ export class Builder {
     this.table(x, z, 3.6, 3.6, seat, c, leg, 0.5);
     this.block(x, seat, z + dir * 1.55, 3.6, 3.6, 0.5, c, { r: 0.2 });
     return this;
+  }
+  /** Quatre cartons en colimaçon (1,6 → 6,4) : l'escalier de poche pour atteindre les étagères. near = côté z où se trouve l'étagère. */
+  crates(x: number, z: number, near: 1 | -1, n = 4, cols = ['#d9a566', '#e9bd83']) {
+    ([[-1, -near], [1, -near], [1, near], [-1, near]] as const).slice(0, n).forEach(([a, c], i) => this.block(x + a * 1.1, 0, z + c * 1.1, 2.16, 1.6 * (i + 1), 2.16, cols[i % cols.length], { r: 0.08 }));
+    return this;
+  }
+  /** Clôture invisible (haute) autour d'une carte en plein air. */
+  fence(x0: number, z0: number, x1: number, z1: number, north = true) {
+    const cx = (x0 + x1) / 2, cz = (z0 + z1) / 2, W = x1 - x0 + 2, D = z1 - z0 + 2;
+    for (const [x, z, w, d] of [...(north ? [[cx, z0 - 0.5, W, 1]] : []), [cx, z1 + 0.5, W, 1], [x0 - 0.5, cz, 1, D], [x1 + 0.5, cz, 1, D]]) this.block(x, 0, z, w, SKY, d, '#fff', { hidden: true });
+    return this;
+  }
+  /** Pente : petites marches montées sans sauter, habillées d'une planche. */
+  ramp(x0: number, x1: number, z: number, d: number, y0: number, y1: number, c: string) {
+    const n = Math.ceil(Math.abs(y1 - y0) / 0.35), w = (x1 - x0) / n, L = Math.hypot(x1 - x0, y1 - y0);
+    for (let i = 0; i < n; i++) { const y = y0 + ((y1 - y0) * (i + 0.5)) / n; this.block(x0 + w * (i + 0.5), Math.max(0, y - 0.5), z, Math.abs(w), Math.min(0.5, y), d, c, { hidden: true }); }
+    return this.draw(pbox((x0 + x1) / 2, (y0 + y1) / 2 - 0.35, z, L, 0.3, d, c, { r: 0.1, rz: Math.atan2(y1 - y0, x1 - x0) }));
   }
   /** Mur le long de x (axis 'x') ou de z, avec ouvertures. ca / cb = couleur de chaque face. */
   wall(axis: 'x' | 'z', at: number, from: number, to: number, H: number, ca: string, cb: string, gaps: { at: number; w: number; h: number }[] = [], trim = '#fff6e3') {
@@ -45,6 +63,7 @@ export class Builder {
     };
     // mur invisible au-dessus du mur : impossible de marcher dessus ou de passer par-dessus
     if (axis === 'x') this.block((from + to) / 2, H, at, to - from, SKY - H, T, ca, { hidden: true }); else this.block(at, H, (from + to) / 2, T, SKY - H, to - from, ca, { hidden: true });
+    for (const g of gaps) { const w = g.w / 2 + 0.4; this.clear.push(axis === 'x' ? { x0: g.at - w, x1: g.at + w, z0: at - 3, z1: at + 3 } : { x0: at - 3, x1: at + 3, z0: g.at - w, z1: g.at + w }); }
     let p = from;
     for (const g of [...gaps].sort((a, b) => a.at - b.at)) {
       const a = g.at - g.w / 2, b = g.at + g.w / 2;

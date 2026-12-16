@@ -1,7 +1,7 @@
 // Cœur du client : simulation locale, interpolation des autres joueurs, caméra, effets.
 import * as THREE from 'three';
 import * as R from '../../shared/rules.ts';
-import { eventById } from '../../shared/modes.ts';
+import { eventById, modeById } from '../../shared/modes.ts';
 import { mapById } from '../../shared/maps/index.ts';
 import { PROPS } from '../../shared/props.ts';
 import { boxAt, fits, rayBox, stepBody, unstick, type Body } from '../../shared/physics.ts';
@@ -29,7 +29,7 @@ export class Game {
   private camD = 4; private shake = 0; private t = 0; private last = performance.now(); private form = ''; private role = ''; private menuPlayers: PlayerView[] = []; private dashT = 0;
 
   constructor(canvas: HTMLCanvasElement, private net: () => Net, private h: GameHooks) { this.stage = new Stage(canvas); this.world = this.menuWorld(); this.stage.load(this.world); this.worldKey = 'menu'; }
-  private menuWorld(): World { const m = mapById('maison'), w = buildWorld(m, 7), s = m.stage; return { ...w, decor: w.decor.filter(d => !(d.y === s.y && Math.hypot(d.x - s.x, d.z - s.z) < 6)) }; }
+  private menuWorld(): World { const m = mapById('maison'), w = buildWorld(m, 7), s = m.stage!; return { ...w, decor: w.decor.filter(d => !(d.y === s.y && Math.hypot(d.x - s.x, d.z - s.z) < 6)) }; }
 
   get playing() { return !!this.st && this.st.phase !== 'lobby'; }
   get me() { return this.st?.players.find(p => p.id === this.st!.you) ?? null; }
@@ -42,7 +42,7 @@ export class Game {
     this.st = v;
     const key = v.phase === 'lobby' ? 'menu' : v.settings.map + v.seed;
     if (key !== this.worldKey) {
-      this.worldKey = key; this.world = v.phase === 'lobby' ? this.menuWorld() : buildWorld(mapById(v.settings.map), v.seed); this.stage.load(this.world);
+      this.worldKey = key; this.world = v.phase === 'lobby' ? this.menuWorld() : buildWorld(mapById(v.settings.map), v.seed, modeById(v.settings.mode).kinds); this.stage.load(this.world);
       for (const e of this.ents.values()) this.drop(e); this.ents.clear(); this.pings = []; this.form = ''; this.role = ''; this.target = null; this.stage.highlight(-1);
     }
     for (const [id, g] of this.decoys) if (!v.decoys.some(d => d.id === id)) { this.stage.scene.remove(g); this.decoys.delete(id); }
@@ -102,10 +102,12 @@ export class Game {
       case 'hop': if (this.b.ground) { this.b.vy = 6; this.b.ground = false; } this.shake = 0.3; this.h.hint('Le klaxon t’a fait sursauter !', 'bad'); break;
       case 'sonar': {
         const c = ['#4aa8ff', '#ffc531', '#ff8a3c', '#ff5a3c'][f.heat]; sfx.sonar(f.heat); F.ring(this.b.x, this.b.y, this.b.z, 8, c);
-        this.h.hint(['Glacial, mais suis la flèche.', 'Tiède. Suis la flèche.', 'Chaud ! Il est tout près.', 'BRÛLANT ! Tu as le nez dessus.'][f.heat], f.heat > 1 ? 'good' : 'info');
-        const e = this.ents.get(f.id); if (e) this.ping(e.x, e.z, c, R.ABILITIES.sonar.dur, f.id); break;
+        this.h.hint(['Glacial. Personne dans les parages.', 'Tiède. Il est par là.', 'Chaud ! Il est tout près.', 'BRÛLANT ! Tu as le nez dessus.'][f.heat], f.heat > 1 ? 'good' : 'info');
+        const e = this.ents.get(f.id); if (e) this.ping(e.x, e.z, c, R.ABILITIES.sonar.dur); break;
       }
       case 'reveal': for (const id of f.ids) { const e = this.ents.get(id); if (e) { e.reveal = R.ABILITIES.honk.reveal; this.ping(e.x, e.z, '#ff5a3c', R.ABILITIES.honk.reveal, id); } } this.h.hint(f.ids.length > 1 ? `${f.ids.length} Bidules repérés !` : 'Un Bidule repéré !', 'good'); break;
+      case 'vanish': F.poof(f.x, f.y, f.z, '#b07cff', 26, 0.9); F.ring(f.x, f.y, f.z, 6, '#b07cff'); F.text('AGENT DOUBLE !', f.x, f.y + 1.8, f.z, '#c9a6ff', 1.2); sfx.squeak(5, f); if (mine(f.id)) { this.shake = 0.6; this.h.hint('Fausse mort réussie ! Vite, redeviens un objet. C’était ta seule chance.', 'good'); } break;
+      case 'bonus': this.h.hint(`+${f.s} secondes pour les Fouineurs`, this.me?.role === 'hunter' ? 'good' : 'bad'); break;
       case 'decoy': F.confetti(f.x, f.y, f.z, 30, 0.7); F.text('FAUX !', f.x, f.y + 1.4, f.z, '#b07cff', 1.1); sfx.squeak(5, f); break;
       case 'ko': sfx.ko(at(f.id)); if (mine(f.id)) this.shake = 1; break;
       case 'toggle': { const i = this.world.map.interacts[f.i]; if (i) sfx.toggle(i.kind, f.on, i); break; }
@@ -139,7 +141,7 @@ export class Game {
     const m = this.me; this.target = null; if (!m?.alive || !this.playing || this.frozen || this.st!.phase === 'end') return this.stage.highlight(-1);
     const { o, d } = this.camRay(), b = this.b; let best = 0.36, hl = -1;
     const test = (x: number, y: number, z: number, size: number, reach: number) => { if (Math.hypot(x - b.x, y - b.y - b.h / 2, z - b.z) > reach) return 9; const v = new THREE.Vector3(x - o.x, y - o.y, z - o.z), L = v.length(); return Math.max(0, Math.acos(Math.min(1, v.dot(d) / L)) - Math.atan(size / L)); };
-    if (m.role === 'prop') this.world.decor.forEach((q, i) => { if (q.type === m.form) return; const p = PROPS[q.type], a = test(q.x, q.y + p.h / 2, q.z, p.r * 0.8, R.TRANSFORM.range + p.r) + 0.001 * Math.hypot(q.x - b.x, q.z - b.z); if (a < best) { best = a; hl = i; this.target = { kind: 'decor', index: i, name: p.name }; } });
+    if (m.role === 'prop' && !modeById(this.st!.settings.mode).roulette) this.world.decor.forEach((q, i) => { if (q.type === m.form) return; const p = PROPS[q.type], a = test(q.x, q.y + p.h / 2, q.z, p.r * 0.8, R.TRANSFORM.range + p.r) + 0.001 * Math.hypot(q.x - b.x, q.z - b.z); if (a < best) { best = a; hl = i; this.target = { kind: 'decor', index: i, name: p.name }; } });
     this.world.map.interacts.forEach((q, i) => { const a = test(q.x, q.y, q.z, 0.5, 5); if (a < Math.min(best, 0.2)) { best = a; hl = -1; this.target = { kind: 'use', index: i, name: q.name }; } });
     this.stage.highlight(hl);
   }
@@ -182,7 +184,7 @@ export class Game {
       }
       this.cameraFrame(dt, P); this.findTarget();
     }
-    const f = this.playing ? this.focus() : new THREE.Vector3(this.world.map.stage.x, 0, this.world.map.stage.z);
+    const f = this.playing ? this.focus() : new THREE.Vector3(this.world.map.stage!.x, 0, this.world.map.stage!.z);
     const tv = !!s && this.playing && s.toggles.some(i => this.world.map.interacts[i]?.kind === 'tv');
     this.stage.ambience(dt, this.t, f, this.playing ? s!.event?.id ?? null : null, tv); listen(cam.position.x, cam.position.y, cam.position.z, this.yaw);
     this.stage.render();
@@ -199,7 +201,7 @@ export class Game {
     if (s.event?.id === 'bounce' && PROPS[p.form]) r.position.y += Math.abs(Math.sin(this.t * 7 + p.id)) * 0.9; // camouflés parmi les vrais objets qui sautillent
     e.pose.t = this.t; e.pose.ko = p.ko; e.pose.pitch = e.pitch; e.pose.emoteT = Math.max(0, e.pose.emoteT - dt); e.av.animate(dt, e.pose);
     // un objet qui se promène soulève de la poussière : un indice visible de loin
-    if (PROPS[p.form] && p.alive && e.pose.speed > 0.8 && (e.dust += dt) > 0.22) { e.dust = 0; this.stage.fx.poof(e.x, e.y - 0.3, e.z, '#e9dcc3', 3, 0.3); }
+    if (PROPS[p.form] && p.alive && e.pose.speed > 0.8 && (e.dust += dt) > 0.4) { e.dust = 0; this.stage.fx.poof(e.x, e.y - 0.3, e.z, '#e9dcc3', 3, 0.3); }
     e.reveal = Math.max(0, e.reveal - dt); const gh = e.reveal > 0 && p.alive;
     if (gh && !e.ghost) { e.ghost = new THREE.Mesh(propGeo('ball'), new THREE.MeshBasicMaterial({ color: '#ff3d1f', transparent: true, depthTest: false, depthWrite: false })); e.ghost.renderOrder = 5; this.stage.scene.add(e.ghost); }
     if (e.ghost) { e.ghost.visible = gh; if (gh) { e.ghost.geometry = propGeo(PROPS[p.form] ? p.form : 'ball'); e.ghost.position.copy(r.position); e.ghost.rotation.y = e.yaw; e.ghost.scale.setScalar(1.06); (e.ghost.material as THREE.MeshBasicMaterial).opacity = 0.45 + Math.sin(this.t * 14) * 0.2; } }
@@ -224,7 +226,7 @@ export class Game {
   }
   /** Accueil et salon : les personnages posent sur la table basse du salon. */
   private menuFrame(dt: number) {
-    const S = this.world.map.stage, cam = this.stage.camera, n = this.menuPlayers.length, ids = new Set(this.menuPlayers.map(p => p.id)), per = n > 6 ? Math.ceil(n / 2) : n;
+    const S = this.world.map.stage!, cam = this.stage.camera, n = this.menuPlayers.length, ids = new Set(this.menuPlayers.map(p => p.id)), per = n > 6 ? Math.ceil(n / 2) : n;
     for (const [id, e] of this.ents) if (!ids.has(id)) { this.drop(e); this.ents.delete(id); }
     this.menuPlayers.forEach((p, i) => { const e = this.ent(p.id), row = Math.floor(i / per), c = row ? n - per : per; e.av.set(p.look, 'none', 'blob'); e.x = S.x + ((i % per) - (c - 1) / 2) * 1.2; e.y = S.y; e.z = S.z + 1 - row * 1.5; e.av.root.visible = true; e.av.root.position.set(e.x, e.y, e.z); e.av.root.rotation.y = -0.12 + Math.sin(this.t * 0.7 + i) * 0.12; e.pose.speed = 0; e.pose.t = this.t; e.pose.ko = !p.online; e.pose.ground = true; e.pose.emoteT = Math.max(0, e.pose.emoteT - dt); e.av.animate(dt, e.pose); this.label(e, n > 1 || this.st ? p.name : '', '#fff6e3', true); if (e.label) { const im = e.label.material.map!.image as HTMLCanvasElement, k = n > 1 ? 0.28 : 0.42; e.label.scale.set((im.width / 56) * k, k, 1); e.label.position.set(e.x, e.y + 1.95, e.z); } });
     const wide = innerWidth > 860, dist = n <= 1 ? 5.2 : 6.2 + per * 0.75, off = wide ? dist * 0.42 * Math.min(1.25, cam.aspect / 1.7) : 0, tx = S.x - off, sway = Math.sin(this.t * 0.25) * 0.25;

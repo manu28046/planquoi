@@ -13,7 +13,7 @@ for (const map of MAPS) {
     assert.notDeepEqual(a.decor, buildWorld(map, 43).decor);
     for (let s = 0; s < 20; s++) {
       const w = buildWorld(map, s);
-      assert.ok(w.decor.length > 110, `assez d'objets (${w.decor.length})`);
+      assert.ok(w.decor.length > 65, `assez d'objets (${w.decor.length})`);
       w.decor.forEach((d, i) => { const p = PROPS[d.type]; assert.ok(fits(w.boxes.filter(x => x !== w.decorBoxes[i]), d.x, d.y + 0.01, d.z, p.r, p.h)); });
       for (const [x, y, z] of [...map.propSpawns, map.hunterSpawn]) assert.ok(fits(w.boxes, x, y + 0.01, z, 0.6, 1.4), `départ libre ${x},${z} graine ${s}`);
     }
