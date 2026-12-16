@@ -182,7 +182,7 @@ test('capacités : leurre, turbo, provocation, flair, klaxon et temps de recharg
   p.s.emit('transform', c.i); await until(() => p.me.form === c.d.type, 'transformation');
   p.s.emit('ability', 'decoy'); await until(() => h.st.decoys.length === 1, 'leurre visible'); assert.equal(h.st.decoys[0].type, c.d.type);
   p.s.emit('ability', 'dash'); p.s.emit('ability', 'dash'); p.s.emit('taunt'); h.s.emit('ability', 'sonar'); await sleep(250); h.s.emit('ability', 'honk'); await sleep(1100); h.s.emit('ability', 'honk'); await sleep(200);
-  assert.equal(h.fx.filter(f => f.k === 'dash').length, 1); assert.equal(h.fx.filter(f => f.k === 'sonar').length, 1); assert.equal(p.fx.filter(f => f.k === 'sonar').length, 0); assert.ok(props.some(q => h.fx.some(f => f.k === 'sonar' && f.id === q.st.you))); assert.ok(!p.fx.some(f => f.k === 'reveal'));
+  assert.equal(h.fx.filter(f => f.k === 'dash').length, 1); assert.equal(h.fx.filter(f => f.k === 'sonar').length, 1); assert.equal(p.fx.filter(f => f.k === 'sonar').length, 0); { const s = h.fx.find(f => f.k === 'sonar')! as Extract<Fx, { k: 'sonar' }>; assert.ok(s.heat === 0 ? s.id === 0 : props.some(q => q.st.you === s.id), 'flèche seulement si un Bidule est à portée'); } assert.ok(!p.fx.some(f => f.k === 'reveal'));
   assert.equal(h.fx.filter(f => f.k === 'honk').length, 1); assert.ok(h.fx.some(f => f.k === 'squeak'));
 });
 
