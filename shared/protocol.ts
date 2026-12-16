@@ -25,7 +25,7 @@ export type Fx =
   | { k: 'hurt'; id: number } | { k: 'found'; id: number; by: number; text: string; x: number; y: number; z: number }
   | { k: 'form'; id: number; type: string } | { k: 'squeak'; id: number; n: number; x: number; y: number; z: number; show: boolean }
   | { k: 'emote'; id: number; n: number } | { k: 'dash'; id: number } | { k: 'honk'; id: number; x: number; y: number; z: number } | { k: 'hop' }
-  | { k: 'sonar'; heat: number } | { k: 'decoy'; x: number; y: number; z: number } | { k: 'ko'; id: number }
+  | { k: 'sonar'; heat: number; id: number } | { k: 'reveal'; ids: number[] } | { k: 'decoy'; x: number; y: number; z: number } | { k: 'ko'; id: number }
   | { k: 'toggle'; i: number; on: boolean } | { k: 'event'; id: string } | { k: 'info'; text: string };
 
 export interface Ack { ok: boolean; error?: string; code?: string }

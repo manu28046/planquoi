@@ -16,7 +16,8 @@ import { profile } from './profile.ts';
 import type { Net } from './net.ts';
 
 const DELAY = 110, FIX = 1 / 60; // on affiche les autres 110 ms dans le passé pour un mouvement toujours fluide
-interface Ent { av: Avatar; buf: number[][]; pose: Pose; x: number; y: number; z: number; yaw: number; pitch: number; label: THREE.Sprite | null; labelKey: string; seen: number }
+interface Ent { av: Avatar; buf: number[][]; pose: Pose; x: number; y: number; z: number; yaw: number; pitch: number; label: THREE.Sprite | null; labelKey: string; seen: number; /** secondes de silhouette visible à travers les murs */ reveal: number; ghost: THREE.Mesh | null; dust: number }
+export interface Ping { x: number; z: number; c: string; t: number; max: number; id?: number }
 export interface Target { kind: 'decor' | 'use'; index: number; name: string }
 export interface GameHooks { hint(text: string, kind: 'good' | 'bad' | 'info'): void; hit(): void; hurtMe(): void }
 
@@ -42,7 +43,7 @@ export class Game {
     const key = v.phase === 'lobby' ? 'menu' : v.settings.map + v.seed;
     if (key !== this.worldKey) {
       this.worldKey = key; this.world = v.phase === 'lobby' ? this.menuWorld() : buildWorld(mapById(v.settings.map), v.seed); this.stage.load(this.world);
-      for (const e of this.ents.values()) this.drop(e); this.ents.clear(); this.form = ''; this.role = ''; this.target = null; this.stage.highlight(-1);
+      for (const e of this.ents.values()) this.drop(e); this.ents.clear(); this.pings = []; this.form = ''; this.role = ''; this.target = null; this.stage.highlight(-1);
     }
     for (const [id, g] of this.decoys) if (!v.decoys.some(d => d.id === id)) { this.stage.scene.remove(g); this.decoys.delete(id); }
     for (const d of v.decoys) if (!this.decoys.has(d.id)) { const g = toonMesh(propGeo(d.type)); g.position.set(d.x, d.y, d.z); g.rotation.y = d.yaw; this.stage.scene.add(g); this.decoys.set(d.id, g); }
@@ -71,14 +72,25 @@ export class Game {
     for (const [id, ...r] of s.p) { here.add(id); const e = this.ent(id); e.buf.push([s.t, ...r]); if (e.buf.length > 30) e.buf.shift(); e.seen = s.t; }
     for (const [id, e] of this.ents) if (!here.has(id) && this.playing && s.t - e.seen > 100) { this.drop(e); this.ents.delete(id); }
   }
-  private ent(id: number): Ent { let e = this.ents.get(id); if (!e) { e = { av: new Avatar(), buf: [], pose: { speed: 0, ground: true, vy: 0, emote: 0, emoteT: 0, ko: false, pitch: 0, t: 0, dash: false }, x: 0, y: 0, z: 0, yaw: 0, pitch: 0, label: null, labelKey: '', seen: 0 }; this.ents.set(id, e); this.stage.scene.add(e.av.root); } return e; }
-  private drop(e: Ent) { this.stage.scene.remove(e.av.root); if (e.label) this.stage.scene.remove(e.label); }
+  private ent(id: number): Ent { let e = this.ents.get(id); if (!e) { e = { av: new Avatar(), buf: [], pose: { speed: 0, ground: true, vy: 0, emote: 0, emoteT: 0, ko: false, pitch: 0, t: 0, dash: false }, x: 0, y: 0, z: 0, yaw: 0, pitch: 0, label: null, labelKey: '', seen: 0, reveal: 0, ghost: null, dust: 0 }; this.ents.set(id, e); this.stage.scene.add(e.av.root); } return e; }
+  private drop(e: Ent) { this.stage.scene.remove(e.av.root); if (e.label) this.stage.scene.remove(e.label); if (e.ghost) this.stage.scene.remove(e.ghost); }
+  /** Flèches autour du viseur du Fouineur : direction d'un bruit, du flair ou d'un Bidule révélé. */
+  pings: Ping[] = [];
+  private ping(x: number, z: number, c: string, t: number, id?: number) { if (id) this.pings = this.pings.filter(p => p.id !== id); this.pings.push({ x, z, c, t, max: t, id }); if (this.pings.length > 8) this.pings.shift(); }
+  /** Angle (0 = devant, sens horaire) et distance d'une flèche. */
+  bearing(p: Ping) { const e = p.id ? this.ents.get(p.id) : null, dx = (e?.x ?? p.x) - this.b.x, dz = (e?.z ?? p.z) - this.b.z, s = Math.sin(this.yaw), c = Math.cos(this.yaw); return { a: Math.atan2(dx * c - dz * s, -dx * s - dz * c), d: Math.hypot(dx, dz) }; }
 
   fx(f: Fx) {
     const F = this.stage.fx, at = (id: number) => { const e = this.ents.get(id); return e ? { x: e.x, y: e.y, z: e.z } : undefined; }, mine = (id: number) => id === this.st?.you;
     switch (f.k) {
       case 'form': { const p = at(f.id); if (p) { F.poof(p.x, p.y, p.z); sfx.form(mine(f.id) ? undefined : p); } break; }
-      case 'squeak': sfx.squeak(f.n, mine(f.id) ? undefined : f); if (f.show || mine(f.id)) F.text('♪', f.x, f.y + 1.6, f.z, '#ffc531', 0.8, !mine(f.id)); break;
+      case 'squeak': {
+        sfx.squeak(f.n, mine(f.id) ? undefined : f);
+        const c = '#ffc531'; F.text(R.SQUEAK_WORDS[f.n % R.SQUEAK_WORDS.length], f.x, f.y + 1.7, f.z, c, 1, !(f.show || mine(f.id))); F.ring(f.x, f.y, f.z, 3.2, c);
+        if (mine(f.id)) this.h.hint('Tu as couiné ! Les Fouineurs proches l’ont vu.', 'bad');
+        else if (this.me?.role === 'hunter' && Math.hypot(f.x - this.b.x, f.z - this.b.z) < R.SQUEAK.range) this.ping(f.x, f.z, c, 2.5);
+        break;
+      }
       case 'emote': { const e = this.ents.get(f.id); if (e) { e.pose.emote = f.n; e.pose.emoteT = 2.4; } break; }
       case 'dash': { const p = at(f.id); sfx.dash(mine(f.id) ? undefined : p); const e = this.ents.get(f.id); if (e) e.pose.dash = true; setTimeout(() => { if (e) e.pose.dash = false; }, R.ABILITIES.dash.dur * 1000); break; }
       case 'shot': { if (mine(f.id)) { if (f.hit === 'player') { sfx.hitmark(); this.h.hit(); } if (f.hit !== 'none' && f.hit !== 'player') F.text(`-${R.SHOT.missCost * (f.hit === 'decoy' ? 2 : 1)}`, f.to[0], f.to[1] + 0.6, f.to[2], '#ff5a3c', 0.7); }
@@ -88,7 +100,12 @@ export class Game {
       case 'found': F.confetti(f.x, f.y, f.z); F.poof(f.x, f.y, f.z, '#ffffff', 18, 0.7); F.text('TROUVÉ !', f.x, f.y + 1.8, f.z, '#ff5a3c', 1.3, false); sfx.found(f); if (mine(f.id)) this.shake = 1; break;
       case 'honk': F.ring(f.x, f.y, f.z, R.ABILITIES.honk.radius, '#ffc531'); F.text('POUÊÊÊT !', f.x, f.y + 2, f.z, '#ffc531', 1.1); sfx.honk(f); break;
       case 'hop': if (this.b.ground) { this.b.vy = 6; this.b.ground = false; } this.shake = 0.3; this.h.hint('Le klaxon t’a fait sursauter !', 'bad'); break;
-      case 'sonar': sfx.sonar(f.heat); this.h.hint(['Glacial. Personne à moins de 25 pas.', 'Tiède. Ça sent vaguement le Bidule.', 'Chaud ! Il y en a un tout près.', 'BRÛLANT ! Tu as le nez dessus.'][f.heat], f.heat > 1 ? 'good' : 'info'); F.ring(this.b.x, this.b.y, this.b.z, 8, ['#4aa8ff', '#ffc531', '#ff8a3c', '#ff5a3c'][f.heat]); break;
+      case 'sonar': {
+        const c = ['#4aa8ff', '#ffc531', '#ff8a3c', '#ff5a3c'][f.heat]; sfx.sonar(f.heat); F.ring(this.b.x, this.b.y, this.b.z, 8, c);
+        this.h.hint(['Glacial, mais suis la flèche.', 'Tiède. Suis la flèche.', 'Chaud ! Il est tout près.', 'BRÛLANT ! Tu as le nez dessus.'][f.heat], f.heat > 1 ? 'good' : 'info');
+        const e = this.ents.get(f.id); if (e) this.ping(e.x, e.z, c, R.ABILITIES.sonar.dur, f.id); break;
+      }
+      case 'reveal': for (const id of f.ids) { const e = this.ents.get(id); if (e) { e.reveal = R.ABILITIES.honk.reveal; this.ping(e.x, e.z, '#ff5a3c', R.ABILITIES.honk.reveal, id); } } this.h.hint(f.ids.length > 1 ? `${f.ids.length} Bidules repérés !` : 'Un Bidule repéré !', 'good'); break;
       case 'decoy': F.confetti(f.x, f.y, f.z, 30, 0.7); F.text('FAUX !', f.x, f.y + 1.4, f.z, '#b07cff', 1.1); sfx.squeak(5, f); break;
       case 'ko': sfx.ko(at(f.id)); if (mine(f.id)) this.shake = 1; break;
       case 'toggle': { const i = this.world.map.interacts[f.i]; if (i) sfx.toggle(i.kind, f.on, i); break; }
@@ -150,6 +167,7 @@ export class Game {
   frame() {
     const now = performance.now(), dt = Math.min(0.1, (now - this.last) / 1000); this.last = now; this.t += dt;
     const s = this.st, m = this.me, cam = this.stage.camera;
+    this.pings = this.pings.filter(p => (p.t -= dt) > 0);
     if (!this.playing || !s) this.menuFrame(dt);
     else {
       this.resize();
@@ -180,6 +198,11 @@ export class Game {
     r.position.set(e.x, e.y, e.z); r.rotation.y = e.yaw; r.scale.setScalar(p.role === 'hunter' ? eventById(s.event?.id)?.hunterScale ?? 1 : 1);
     if (s.event?.id === 'bounce' && PROPS[p.form]) r.position.y += Math.abs(Math.sin(this.t * 7 + p.id)) * 0.9; // camouflés parmi les vrais objets qui sautillent
     e.pose.t = this.t; e.pose.ko = p.ko; e.pose.pitch = e.pitch; e.pose.emoteT = Math.max(0, e.pose.emoteT - dt); e.av.animate(dt, e.pose);
+    // un objet qui se promène soulève de la poussière : un indice visible de loin
+    if (PROPS[p.form] && p.alive && e.pose.speed > 0.8 && (e.dust += dt) > 0.22) { e.dust = 0; this.stage.fx.poof(e.x, e.y - 0.3, e.z, '#e9dcc3', 3, 0.3); }
+    e.reveal = Math.max(0, e.reveal - dt); const gh = e.reveal > 0 && p.alive;
+    if (gh && !e.ghost) { e.ghost = new THREE.Mesh(propGeo('ball'), new THREE.MeshBasicMaterial({ color: '#ff3d1f', transparent: true, depthTest: false, depthWrite: false })); e.ghost.renderOrder = 5; this.stage.scene.add(e.ghost); }
+    if (e.ghost) { e.ghost.visible = gh; if (gh) { e.ghost.geometry = propGeo(PROPS[p.form] ? p.form : 'ball'); e.ghost.position.copy(r.position); e.ghost.rotation.y = e.yaw; e.ghost.scale.setScalar(1.06); (e.ghost.material as THREE.MeshBasicMaterial).opacity = 0.45 + Math.sin(this.t * 14) * 0.2; } }
     const friend = !m || m.role === 'prop' || !m.alive || s.phase === 'end', named = p.alive && p.id !== s.you && (p.role === 'hunter' || friend); this.label(e, named ? p.name : '', p.role === 'hunter' ? '#ffb29f' : '#b8f5df', p.role !== 'hunter');
     if (e.label) e.label.position.set(e.x, e.y + (PROPS[p.form]?.h ?? 1.35) + 0.65, e.z);
   }

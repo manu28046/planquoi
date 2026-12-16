@@ -17,6 +17,7 @@ export function fits(boxes: Box[], x: number, y: number, z: number, r: number, h
 
 /** Avance un corps d'un pas de temps (dt <= 1/30 s conseillé). */
 export function stepBody(p: Body, boxes: Box[], dt: number, gravity: number): void {
+  depenetrate(p, boxes);
   const wasGround = p.ground;
   p.bounced = false;
   moveAxis(p, boxes, 'x', p.vx * dt, wasGround);
@@ -27,11 +28,29 @@ export function stepBody(p: Body, boxes: Box[], dt: number, gravity: number): vo
   p.ground = false;
   for (const b of boxes) {
     if (!hits(b, p.x, p.y, p.z, p.r, p.h)) continue;
+    if (p.vy <= 0 && b.y1 - p.y > 0.8) continue; // coincé dans un bloc : depenetrate s'en charge, on ne grimpe pas dessus
     if (p.vy <= 0) {
       p.y = b.y1;
       if (b.bounce && p.vy < -5) { p.vy = Math.min(-p.vy * 1.12, 12.5); p.bounced = true; }
       else { p.vy = 0; p.ground = true; }
     } else { p.y = b.y0 - p.h - 1e-4; p.vy = 0; }
+  }
+}
+
+/**
+ * Si le corps chevauche déjà un bloc (arrondi réseau, changement de taille), on le ressort par le côté le plus proche.
+ * Sans cela, moveAxis le renverrait à l'autre bout du bloc : un mur de 80 unités expulsait le joueur hors de la carte.
+ */
+function depenetrate(p: Body, boxes: Box[]) {
+  for (let pass = 0; pass < 3; pass++) {
+    let moved = false;
+    for (const b of boxes) {
+      if (!hits(b, p.x, p.y, p.z, p.r, p.h)) continue;
+      const outs: [number, 'x' | 'y' | 'z', number][] = [[p.x + p.r - b.x0, 'x', -1], [b.x1 - p.x + p.r, 'x', 1], [p.z + p.r - b.z0, 'z', -1], [b.z1 - p.z + p.r, 'z', 1], [b.y1 - p.y, 'y', 1], [p.y + p.h - b.y0, 'y', -1]];
+      const [d, ax, s] = outs.reduce((m, o) => (o[0] < m[0] ? o : m));
+      p[ax] += s * (d + 1e-4); moved = true;
+    }
+    if (!moved) return;
   }
 }
 
@@ -53,9 +72,15 @@ export function unstick(boxes: Box[], x: number, y: number, z: number, r: number
   if (fits(boxes, x, y + 1e-3, z, r, h)) return { x, y, z };
   for (const up of [0, 0.3, 0.7]) for (const d of [0.15, 0.3, 0.5, 0.75, 1, 1.3]) for (let a = 0; a < 12; a++) {
     const nx = x + Math.cos((a * Math.PI) / 6) * d, nz = z + Math.sin((a * Math.PI) / 6) * d;
-    if (fits(boxes, nx, y + up + 1e-3, nz, r, h)) return { x: nx, y: y + up, z: nz };
+    if (fits(boxes, nx, y + up + 1e-3, nz, r, h) && !crosses(boxes, x, y + 0.2, z, nx, nz)) return { x: nx, y: y + up, z: nz };
   }
   return null;
+}
+
+/** Vrai si un bloc sépare les deux points : on ne décale jamais un joueur de l'autre côté d'un mur. */
+function crosses(boxes: Box[], x: number, y: number, z: number, nx: number, nz: number) {
+  const L = Math.hypot(nx - x, nz - z);
+  return boxes.some(b => { const t = rayBox(b, x, y, z, (nx - x) / L, 0, (nz - z) / L); return t > 0 && t < L; });
 }
 
 /** Distance d'entrée du rayon dans la boîte, ou Infinity. */

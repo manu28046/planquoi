@@ -197,7 +197,7 @@ export class Room {
     for (const p of this.players) {
       if (p.role === 'prop' && p.alive) {
         p.st.survived = (now - this.huntStart) / 1000;
-        if (!this.solo && now >= p.nextSqueak) this.squeak(p, now, left < 30);
+        if (!this.solo && now >= p.nextSqueak) this.squeak(p, now, left < R.SQUEAK.final);
       }
       if (p.koUntil && now >= p.koUntil) { p.koUntil = 0; p.hp = 100; this.dirty = true; }
       if (p.reviveAt && now >= p.reviveAt) { this.setRole(p, 'hunter', now); p.cds.shoot = now + 1000; this.say(`${p.name} a rejoint les Fouineurs.`); this.dirty = true; }
@@ -274,7 +274,7 @@ export class Room {
     p.budget = Math.min(base * 0.7, p.budget + base * 1.15 * dt);
     const dist = Math.hypot(x - p.x, z - p.z), { r, h } = this.dims(p), b = this.world.map.bounds;
     const grav = ev?.gravity ?? (this.event ? 1 : 0.6); // tolérance juste après la gravité lunaire
-    const bad = dist > p.budget || x < b.x0 - 1 || x > b.x1 + 1 || z < b.z0 - 1 || z > b.z1 + 1 || y < -1
+    const bad = dist > p.budget || x < b.x0 || x > b.x1 || z < b.z0 || z > b.z1 || y < -0.2
       || y > p.groundY + (12.5 ** 2) / (2 * R.GRAVITY * grav) + 1 // 12,5 = vitesse maximale d'un rebond (lit, trampoline)
       || (this.frozen(p, now) && dist > 0.6)
       || !fits(this.world.boxes, x, y + 0.06, z, Math.max(0.05, r - 0.07), h - 0.12);
@@ -317,12 +317,14 @@ export class Room {
       }
     } else if (this.phase === 'hunt') {
       if (name === 'sonar' && this.ready(p, 'sonar', A.sonar.cd, now)) {
-        const near = Math.min(...this.players.filter(q => q.role === 'prop' && q.alive).map(q => Math.hypot(q.x - p.x, q.y - p.y, q.z - p.z)));
-        p.sock?.emit('fx', { k: 'sonar', heat: near < 6 ? 3 : near < 12 ? 2 : near < 25 ? 1 : 0 } satisfies Fx);
+        const near = this.players.filter(q => q.role === 'prop' && q.alive).map(q => ({ id: q.id, d: Math.hypot(q.x - p.x, q.y - p.y, q.z - p.z) })).sort((a, b) => a.d - b.d)[0];
+        if (near) p.sock?.emit('fx', { k: 'sonar', heat: near.d < 6 ? 3 : near.d < 12 ? 2 : near.d < 25 ? 1 : 0, id: near.id } satisfies Fx);
       }
       if (name === 'honk' && this.unlocked(now) && this.ready(p, 'honk', A.honk.cd, now)) {
         this.fx({ k: 'honk', id: p.id, x: r3(p.x), y: r3(p.y), z: r3(p.z) });
-        for (const q of this.players) if (q.role === 'prop' && q.alive && Math.hypot(q.x - p.x, q.y - p.y, q.z - p.z) < A.honk.radius) { this.squeak(q, now, false); q.sock?.emit('fx', { k: 'hop' } satisfies Fx); }
+        const near = this.players.filter(q => q.role === 'prop' && q.alive && Math.hypot(q.x - p.x, q.y - p.y, q.z - p.z) < A.honk.radius);
+        if (near.length) for (const q of this.players) if (q.role === 'hunter') q.sock?.emit('fx', { k: 'reveal', ids: near.map(n => n.id) } satisfies Fx);
+        for (const q of near) { this.squeak(q, now, false); q.sock?.emit('fx', { k: 'hop' } satisfies Fx); }
       }
     }
   }

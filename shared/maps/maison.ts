@@ -1,6 +1,6 @@
 // MAISON GÉANTE — 1 unité ≈ 10 cm. x : ouest(-) → est(+), z : nord(-) → sud(+). Pas de toit : c'est une maison de poupée.
 import { box, cyl, sph, cone, torus } from '../prims.ts';
-import { Builder } from './builder.ts';
+import { Builder, SKY } from './builder.ts';
 import type { MapDef } from './types.ts';
 
 const b = new Builder();
@@ -104,7 +104,7 @@ b.block(26, 0, -6.2, 2, 2, 2.2, '#b07cff', { r: 0.3 });
 const GW = '#f2cf9b';
 for (let i = 0; i < 41; i++) b.draw(box(-40 + i * 2, 0, 36.3, 1.5, 5 + (i % 2) * 0.4, 0.35, i % 2 ? CREAM : '#fbe7c6', { r: 0.15 }));
 for (const x of [-40.3, 40.3]) for (let i = 0; i < 13; i++) b.draw(box(x, 0, 11.6 + i * 2, 0.35, 5 + (i % 2) * 0.4, 1.5, i % 2 ? CREAM : '#fbe7c6', { r: 0.15 }));
-b.block(0, 0, 36.8, 82, 30, 1, CREAM, { hidden: true }).block(-40.6, 0, 23, 1, 30, 28, CREAM, { hidden: true }).block(40.6, 0, 23, 1, 30, 28, CREAM, { hidden: true });
+b.block(0, 0, 36.8, 82, SKY, 1, CREAM, { hidden: true }).block(-40.6, 0, 23, 1, SKY, 28, CREAM, { hidden: true }).block(40.6, 0, 23, 1, SKY, 28, CREAM, { hidden: true });
 b.draw(box(0, 1.6, 36, 80, 0.6, 0.3, '#fbe7c6'), box(0, 3.6, 36, 80, 0.6, 0.3, '#fbe7c6'));
 // arbre et sa plateforme
 b.block(-31, 0, 26, 2.6, 11, 2.6, DWOOD, { r: 0.8 }).block(-31, 6, 26, 9, 0.5, 8, WOOD).draw(sph(-31, 10, 26, 13, 8, 12, '#5fb548'), sph(-35, 9.6, 23, 7, 6, 7, '#78c956'), sph(-27, 10.5, 29, 8, 6.4, 8, '#78c956'), sph(-30, 14, 25, 8, 6, 8, '#8ad764'));

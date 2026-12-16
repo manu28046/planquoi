@@ -9,25 +9,27 @@ export const SPEED = { prop: 5.6, hunter: 6.1 };
 export const BLOB = { r: 0.42, h: 1.15, hp: 60 };
 export const HUNTER = { r: 0.42, h: 1.3, eye: 1.05 };
 
-export const SHOT = { cooldown: 0.38, damage: 20, range: 70, missCost: 9, hitRefund: 12 };
+export const SHOT = { cooldown: 0.38, damage: 25, range: 70, missCost: 5, hitRefund: 12 };
 export const KO_TIME = 7;
 
 export const TRANSFORM = { range: 4.5, cooldown: 4 };
 export const ABILITIES = {
   decoy: { cd: 32, name: 'Leurre' },
   dash: { cd: 15, dur: 2.2, mult: 1.75, name: 'Prout-turbo' },
-  sonar: { cd: 16, name: 'Flair' },
-  honk: { cd: 28, radius: 12, unlock: 40, name: 'Klaxon' },
+  sonar: { cd: 11, dur: 4, name: 'Flair' },
+  honk: { cd: 24, radius: 14, unlock: 20, reveal: 3, name: 'Klaxon' },
   taunt: { cd: 4 },
 };
 /** Les Bidules couinent tout seuls de plus en plus souvent : personne ne reste introuvable. */
-export const SQUEAK = { start: 26, end: 9 };
+export const SQUEAK = { start: 16, end: 6, /** distance à laquelle les Fouineurs voient la flèche */ range: 30, /** dernières secondes : bulles visibles à travers les murs */ final: 45 };
+/** Ce que chaque bruit affiche à l'écran : le jeu doit se jouer sans le son. */
+export const SQUEAK_WORDS = ['POUET !', 'COIN COIN !', 'PROUT !', 'HIHIHI !', 'YOUHOU !', 'TADAAA !', 'PFUIIIT !', 'BURP !'];
 
 export const DURATIONS = [120, 180, 240, 300];
 export const HIDE_TIMES = [15, 25, 40];
 export const RECONNECT_GRACE = 45; // secondes
 
-export function autoHunters(n: number): number { return n <= 1 ? 0 : n <= 5 ? 1 : n <= 9 ? 2 : 3; }
+export function autoHunters(n: number): number { return n <= 1 ? 0 : n <= 4 ? 1 : n <= 7 ? 2 : n <= 10 ? 3 : 4; }
 
 export function xpForLevel(l: number) { return 100 + (l - 1) * 45; }
 export function levelOf(xp: number) { let l = 1; while (xp >= xpForLevel(l)) { xp -= xpForLevel(l); l++; } return { level: l, into: xp, need: xpForLevel(l) }; }

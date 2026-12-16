@@ -34,7 +34,7 @@ async function setup(t: any, n: number, timings = {}, settings = {}) {
   t.after(() => { bots.forEach(b => b.s.close()); srv.closeAllConnections(); srv.close(); });
   const code = (await bots[0].call('create')).code!;
   for (const b of bots.slice(1)) assert.ok((await b.call('join', { code: code.toLowerCase() })).ok);
-  bots[0].s.emit('settings', settings);
+  bots[0].s.emit('settings', { hunters: 1, ...settings });
   await until(() => bots.every(b => b.st?.players.length === n), 'tous dans le salon');
   return { url, bots, code };
 }
@@ -49,13 +49,13 @@ const hunting = (b: Bot[]) => until(() => b.every(x => x.st.phase === 'hunt'), '
 const world = (b: Bot): World => buildWorld(mapById(b.st.settings.map), b.st.seed);
 
 test('salon : 12 joueurs entrent, le 13e est refusé, codes invalides refusés', async t => {
-  const { url, bots, code } = await setup(t, 12);
+  const { url, bots, code } = await setup(t, 12, {}, { hunters: 0 });
   const extra = new Bot(url, 'Trop tard'); bots.push(extra);
   assert.deepEqual(await extra.call('join', { code }), { ok: false, error: 'Ce salon est complet.' });
   assert.equal((await extra.call('join', { code: 'ZZZZ' })).ok, false);
   assert.equal((await extra.call('create', { v: -1 })).ok, false);
   const { hunters, props } = await begin(bots.slice(0, 12));
-  assert.equal(hunters.length, 3); assert.equal(props.length, 9);
+  assert.equal(hunters.length, 4); assert.equal(props.length, 8);
 });
 
 test('cachette : les Fouineurs ne reçoivent aucune position ni forme de Bidule', async t => {
@@ -91,6 +91,11 @@ test('déplacement : mouvement normal accepté et diffusé, téléportation et t
   p.move(p.pos[0], 9, p.pos[2]); await until(() => p.corrections === c0 + 3, 'correction vol');
 });
 
+test('hors carte : impossible de passer au-dessus des murs ou au-delà de la clôture', async t => {
+  const { bots } = await setup(t, 2); const { props: [p] } = await begin(bots);
+  for (const [x, y, z] of [[p.pos[0], 12, 10], [-40.5, 0, 0], [0, 0, 37]]) { const c = p.corrections; p.move(x, y, z); await until(() => p.corrections > c, 'refusé'); }
+});
+
 test('tirs : un Bidule trouvé est éliminé, la manche se termine, l’XP et les résultats arrivent', async t => {
   const { bots } = await setup(t, 5, { duration: 60, hide: 0.2 });
   // mini-salle d'essai : on place le Fouineur en vue d'un Bidule grâce à un long trajet dans le jardin
@@ -117,7 +122,7 @@ test('taper sur le décor coûte de l’énergie puis assomme', async t => {
   const w = world(h), eye = [h.pos[0], h.pos[1] + HUNTER.eye, h.pos[2]];
   const { castWorld } = await import('../shared/world.ts');
   const tgt = w.decor.find((d, i) => { const v = [d.x - eye[0], d.y + PROPS[d.type].h / 2 - eye[1], d.z - eye[2]], L = Math.hypot(...v); const c = castWorld(w, eye[0], eye[1], eye[2], v[0] / L, v[1] / L, v[2] / L, 70); return c.kind === 'decor' && c.index === i; })!;
-  for (let i = 0; i < 12; i++) { h.shootAt(tgt.x, tgt.y + PROPS[tgt.type].h / 2, tgt.z); await sleep(400); }
+  for (let i = 0; i < 24 && !h.me.ko; i++) { h.shootAt(tgt.x, tgt.y + PROPS[tgt.type].h / 2, tgt.z); await sleep(400); }
   assert.ok(h.me.ko && h.fx.some(f => f.k === 'ko'));
 });
 
@@ -176,7 +181,7 @@ test('capacités : leurre, turbo, provocation, flair, klaxon et temps de recharg
   p.s.emit('transform', c.i); await until(() => p.me.form === c.d.type, 'transformation');
   p.s.emit('ability', 'decoy'); await until(() => h.st.decoys.length === 1, 'leurre visible'); assert.equal(h.st.decoys[0].type, c.d.type);
   p.s.emit('ability', 'dash'); p.s.emit('ability', 'dash'); p.s.emit('taunt'); h.s.emit('ability', 'sonar'); await sleep(250); h.s.emit('ability', 'honk'); await sleep(1100); h.s.emit('ability', 'honk'); await sleep(200);
-  assert.equal(h.fx.filter(f => f.k === 'dash').length, 1); assert.equal(h.fx.filter(f => f.k === 'sonar').length, 1); assert.equal(p.fx.filter(f => f.k === 'sonar').length, 0);
+  assert.equal(h.fx.filter(f => f.k === 'dash').length, 1); assert.equal(h.fx.filter(f => f.k === 'sonar').length, 1); assert.equal(p.fx.filter(f => f.k === 'sonar').length, 0); assert.ok(props.some(q => h.fx.some(f => f.k === 'sonar' && f.id === q.st.you))); assert.ok(!p.fx.some(f => f.k === 'reveal'));
   assert.equal(h.fx.filter(f => f.k === 'honk').length, 1); assert.ok(h.fx.some(f => f.k === 'squeak'));
 });
 

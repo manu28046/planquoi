@@ -65,3 +65,6 @@ button,input,select { font:inherit; color:inherit; } h1,h2,h3,.big,.b { font-fam
 
 .lobby footer .plain { font-size:.9rem; padding:.4em .6em .5em; } .lobby footer .b.big { font-size:1.5rem; } .time span { display:inline-block; margin-top:5px; }
 @media (max-width:1060px) { body:has(.results) .chat { display:none; } }
+/* flèches des Fouineurs : sur un cercle autour du viseur */
+.arrows { position:absolute; left:50%; top:50%; } .arrow { position:absolute; transform:rotate(var(--a)) translateY(-150px); } .arrow i { position:absolute; left:-24px; top:-20px; width:48px; height:40px; background:var(--ink); clip-path:polygon(50% 0,100% 100%,50% 76%,0 100%); } .arrow i::after { content:""; position:absolute; inset:7px 9px 8px; background:var(--c); clip-path:inherit; }
+.arrow b { position:absolute; left:0; top:38px; transform:translate(-50%,-50%) rotate(calc(var(--a)*-1)); white-space:nowrap; background:var(--ink); color:var(--c); border-radius:9px; padding:.05em .55em; font-size:.9rem; }

@@ -2,6 +2,8 @@
 import type { Box } from '../physics.ts';
 import { box as pbox, type Prim } from '../prims.ts';
 
+/** Hauteur des murs invisibles qui ferment la carte. */
+export const SKY = 60;
 interface Opt { r?: number; bounce?: boolean; hidden?: boolean }
 export class Builder {
   solids: Box[] = []; visuals: Prim[] = [];
@@ -41,6 +43,8 @@ export class Builder {
         if (y + h === H) this.draw(pbox(at, H, c, T + 0.2, 0.35, L, trim, { r: 0.1 }));
       }
     };
+    // mur invisible au-dessus du mur : impossible de marcher dessus ou de passer par-dessus
+    if (axis === 'x') this.block((from + to) / 2, H, at, to - from, SKY - H, T, ca, { hidden: true }); else this.block(at, H, (from + to) / 2, T, SKY - H, to - from, ca, { hidden: true });
     let p = from;
     for (const g of [...gaps].sort((a, b) => a.at - b.at)) {
       const a = g.at - g.w / 2, b = g.at + g.w / 2;

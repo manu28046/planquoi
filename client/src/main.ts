@@ -40,10 +40,10 @@ const net: Net = new Net({
 // ───────── Structure ─────────
 const els = {
   screen: h('main.screen'), hud: h('div.hud'), toast: h('div.toast', { role: 'status' }), status: h('div.status'), cross: h('div.cross', null, h('i')), hurt: h('div.hurt'), blind: h('div.blind', { hidden: true }), pause: h('div.pausebox', { hidden: true }),
-  time: h('div.time'), team: h('div.team'), feed: h('div.feed'), prompt: h('div.prompt'), abil: h('div.abil'), hp: h('div.hp'), hint: h('div.hint'), banner: h('div.banner'), board: h('div.board'), chat: h('div.chat'), log: h('div.log', { 'aria-live': 'polite' }),
+  time: h('div.time'), team: h('div.team'), feed: h('div.feed'), prompt: h('div.prompt'), abil: h('div.abil'), hp: h('div.hp'), hint: h('div.hint'), arrows: h('div.arrows'), banner: h('div.banner'), board: h('div.board'), chat: h('div.chat'), log: h('div.log', { 'aria-live': 'polite' }),
   say: h('input.say', { placeholder: 'Écris un message, puis Entrée', maxLength: 160, 'aria-label': 'Message' }) as HTMLInputElement,
 };
-els.chat.append(els.log, els.say); els.hud.append(els.hurt, els.cross, els.time, els.team, els.feed, els.prompt, els.hp, els.abil, els.hint, els.banner, els.board);
+els.chat.append(els.log, els.say); els.hud.append(els.hurt, els.arrows, els.cross, els.time, els.team, els.feed, els.prompt, els.hp, els.abil, els.hint, els.banner, els.board);
 ui.append(els.blind, els.hud, els.screen, els.chat, els.pause, els.toast, els.status);
 addEventListener('pointerdown', unlock); addEventListener('keydown', unlock);
 
@@ -178,6 +178,10 @@ function hud() {
   els.blind.hidden = !blind; if (blind) keyed(els.blind, String(wait), () => [h('div', null, h('b', null, wait), h('p', null, v.phase === 'hide' ? 'Ils se cachent.' : 'Ils changent de cachette.'), h('span', null, WAITS[Math.floor(wait / 5) % WAITS.length]))]);
   const ko = !!me?.ko, act = !!me?.alive && v.phase !== 'end'; els.cross.hidden = !act || blind || (role === 'prop' && !game.target);
   els.hp.hidden = !act; if (act) keyed(els.hp, v.me.hp + '/' + v.me.max + role, () => [h('span', null, role === 'prop' ? PROPS[me!.form]?.name ?? 'Bidule' : 'Énergie'), h('div.bar.' + (v.me.hp / v.me.max < 0.35 ? 'low' : role), null, h('i', { style: `width:${(100 * v.me.hp) / v.me.max}%` })), h('b', null, v.me.hp)]);
+  const pings = act && !blind && role === 'hunter' ? game.pings : [];
+  while (els.arrows.children.length > pings.length) els.arrows.lastChild!.remove();
+  while (els.arrows.children.length < pings.length) els.arrows.append(h('div.arrow', null, h('i'), h('b')));
+  pings.forEach((p, i) => { const e = els.arrows.children[i] as HTMLElement, { a, d } = game.bearing(p), b = e.lastChild as HTMLElement, t = `${Math.round(d)} pas`; e.style.cssText = `--a:${a}rad;--c:${p.c};opacity:${Math.min(1, p.t * 2)}`; if (b.textContent !== t) b.textContent = t; });
   const T = game.target, cdT = Math.ceil(((v.me.cds.transform ?? 0) - now) / 1000);
   const pr = ko ? `Évanoui… réveil dans ${Math.max(0, Math.ceil((v.me.koUntil - now) / 1000))} s` : !me?.alive && v.phase !== 'end' ? (game.spectId ? `Tu suis ${v.players.find(p => p.id === game.spectId)?.name ?? '…'}. Clic : joueur suivant` : '') : blind || !T ? '' : T.kind === 'decor' ? (cdT > 0 ? `${T.name} dans ${cdT} s` : `${keyName('KeyE')}  Devenir : ${T.name}`) : `${keyName('KeyE')}  Utiliser ${T.name}`;
   if (els.prompt.textContent !== pr) els.prompt.textContent = pr; els.prompt.classList.toggle('on', !!pr);

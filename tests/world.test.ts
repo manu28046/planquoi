@@ -1,9 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { buildWorld } from '../shared/world.ts';
+import { buildWorld, rng } from '../shared/world.ts';
 import { MAPS } from '../shared/maps/index.ts';
 import { PROPS } from '../shared/props.ts';
-import { fits, stepBody, type Body } from '../shared/physics.ts';
+import { fits, stepBody, unstick, type Body } from '../shared/physics.ts';
 import { BLOB, GRAVITY, JUMP_V } from '../shared/rules.ts';
 
 for (const map of MAPS) {
@@ -57,4 +57,29 @@ test('physique : le saut atteint la hauteur prévue et on ne traverse pas les mu
   for (let i = 0; i < 120; i++) { b.vx = 6; stepBody(b, boxes, 1 / 60, GRAVITY); top = Math.max(top, b.y); }
   assert.ok(top > 1.85 && top < 2.1, `saut ${top}`);
   assert.ok(b.x < 2.61 && b.ground);
+});
+
+/** Joueurs fous : déplacements, sauts, rebonds, changements de taille et positions arrondies, comme sur le réseau. */
+function wander(map: (typeof MAPS)[number], seed: number, steps: number, gravity: number): string | null {
+  const w = buildWorld(map, seed), rnd = rng(seed + 999), types = Object.values(PROPS), s = map.propSpawns[seed % map.propSpawns.length];
+  const b: Body = { x: s[0], y: s[1], z: s[2], vx: 0, vy: 0, vz: 0, r: BLOB.r, h: BLOB.h, ground: true };
+  let a = 0, sp = 6;
+  for (let i = 0; i < steps; i++) {
+    if (rnd() < 0.02) { a = rnd() * 6.28; sp = 4 + rnd() * 12; }
+    if (b.ground && rnd() < 0.1) { b.vy = JUMP_V; b.ground = false; }
+    if (rnd() < 0.004) { const d = types[Math.floor(rnd() * types.length)], p = unstick(w.boxes, b.x, b.y, b.z, d.r, d.h); if (p) { Object.assign(b, p); b.r = d.r; b.h = d.h; } }
+    if (rnd() < 0.02) { b.x = Math.round(b.x * 1000) / 1000; b.y = Math.round(b.y * 1000) / 1000; b.z = Math.round(b.z * 1000) / 1000; }
+    const px = b.x, py = b.y, pz = b.z;
+    b.vx = Math.cos(a) * sp; b.vz = Math.sin(a) * sp; stepBody(b, w.boxes, 1 / 60, gravity);
+    const q = map.bounds, at = `graine ${seed} pas ${i} : ${[px, py, pz].map(v => v.toFixed(3))} -> ${[b.x, b.y, b.z].map(v => v.toFixed(3))}`;
+    if (b.x < q.x0 || b.x > q.x1 || b.z < q.z0 || b.z > q.z1 || b.y < -0.1) return 'hors carte, ' + at;
+    if (Math.hypot(b.x - px, b.z - pz) > 0.6 || Math.abs(b.y - py) > 0.8) return 'téléportation, ' + at;
+    if (b.ground && b.y >= 11.9 && b.y <= 12.1) return 'debout sur un mur, ' + at;
+  }
+  return null;
+}
+for (const map of MAPS) test(`${map.id} : impossible de sortir de la carte ou de monter sur les murs`, () => {
+  const bad: string[] = [];
+  for (let s = 0; s < 60; s++) { const r = wander(map, s, 9000, s % 3 ? GRAVITY : GRAVITY * 0.32); if (r) bad.push(r); }
+  assert.deepEqual(bad, []);
 });

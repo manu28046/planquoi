@@ -47,12 +47,12 @@ export const controls = (role?: string) => {
   const r = (k: string, t: string) => h('li', null, h('kbd', null, k), h('span', null, t));
   const both = [r(moveKeys(), 'Se déplacer'), r('Espace', 'Sauter'), r('Souris', 'Regarder')];
   const prop = [r(keyName('KeyE') + ' ou clic', 'Devenir l’objet visé'), r('Molette', 'Pivoter sur place'), r(keyName('KeyF'), 'Poser un leurre'), r(keyName('KeyR'), 'Prout-turbo'), r(keyName('KeyT'), 'Provoquer (bonus d’XP)')];
-  const hunt = [r('Clic', 'Tirer une ventouse'), r(keyName('KeyF'), 'Flair : chaud ou froid ?'), r(keyName('KeyR'), 'Klaxon : fait sursauter les Bidules proches'), r(keyName('KeyE'), 'Allumer la télé, la radio…')];
+  const hunt = [r('Clic', 'Tirer une ventouse'), r(keyName('KeyF'), 'Flair : flèche vers le plus proche'), r(keyName('KeyR'), 'Klaxon : révèle les Bidules proches à travers les murs'), r(keyName('KeyE'), 'Allumer la télé, la radio…')];
   const misc = [r('1 à 4', 'Emotes'), r('Entrée', 'Discuter'), r('Tab', 'Voir les joueurs'), r('Échap', 'Menu')];
   return h('div.controls', null, h('ul', null, both, misc), role !== 'hunter' && h('div', null, h('h3', null, 'Bidule'), h('ul', null, prop)), role !== 'prop' && h('div', null, h('h3', null, 'Fouineur'), h('ul', null, hunt)));
 };
 export function helpPanel() {
   panel('Comment jouer', h('div', null,
-    h('p', null, h('b.prop', null, 'Les Bidules'), ' se changent en objets et tentent de passer pour du mobilier. Un gros objet encaisse mieux, un petit se cache mieux. Attention : ils couinent tout seuls, de plus en plus souvent.'),
-    h('p', null, h('b.hunter', null, 'Les Fouineurs'), ' ont un lance-ventouse. Chaque vrai meuble touché leur coûte de l’énergie ; à zéro, ils s’évanouissent 7 secondes.'), controls()));
+    h('p', null, h('b.prop', null, 'Les Bidules'), ' se changent en objets et tentent de passer pour du mobilier. Un gros objet encaisse mieux, un petit se cache mieux. Attention : ils couinent tout seuls, de plus en plus souvent, et une bulle s’affiche au-dessus d’eux.'),
+    h('p', null, h('b.hunter', null, 'Les Fouineurs'), ' ont un lance-ventouse. Chaque vrai meuble touché leur coûte de l’énergie ; à zéro, ils s’évanouissent 7 secondes. Des flèches leur montrent d’où viennent les couinements.'), controls()));
 }
