@@ -1,0 +1,37 @@
+{
+  "name": "planquoi",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Prop hunt cartoon multijoueur dans le navigateur",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "dev": "concurrently -k -n serveur,jeu -c yellow,cyan \"npm:dev:server\" \"npm:dev:client\"",
+    "dev:server": "tsx watch server/index.ts",
+    "dev:client": "vite",
+    "build": "npm run build:client && npm run build:server",
+    "build:client": "vite build",
+    "build:server": "esbuild server/index.ts --bundle --platform=node --format=esm --packages=external --outfile=dist/server.js",
+    "start": "node dist/server.js",
+    "typecheck": "tsc --noEmit",
+    "test": "tsx --test tests/*.test.ts"
+  },
+  "dependencies": {
+    "@fontsource-variable/nunito": "^5.3.1",
+    "@fontsource/bagel-fat-one": "^5.3.1",
+    "esbuild": "^0.28.2",
+    "socket.io": "^4.8.4",
+    "socket.io-client": "^4.8.4",
+    "three": "^0.187.0",
+    "vite": "^8.4.4"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "@types/three": "^0.187.0",
+    "concurrently": "^10.1.0",
+    "tsx": "^4.23.16",
+    "typescript": "^5.9.3"
+  }
+}

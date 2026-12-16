@@ -1,0 +1,78 @@
+// Physique minimale partagée : des boîtes alignées sur les axes (AABB), rien d'autre.
+// Le client l'utilise pour se déplacer, le serveur pour vérifier les déplacements et les tirs.
+
+export interface Box { x0: number; y0: number; z0: number; x1: number; y1: number; z1: number; /** surface rebondissante (lit, canapé) */ bounce?: boolean }
+export interface Body { x: number; y: number; z: number; vx: number; vy: number; vz: number; r: number; h: number; ground: boolean; bounced?: boolean }
+
+const STEP_UP = 0.45; // hauteur franchie sans sauter
+
+export function hits(b: Box, x: number, y: number, z: number, r: number, h: number): boolean {
+  return x + r > b.x0 && x - r < b.x1 && z + r > b.z0 && z - r < b.z1 && y + h > b.y0 && y < b.y1;
+}
+
+export function fits(boxes: Box[], x: number, y: number, z: number, r: number, h: number): boolean {
+  for (const b of boxes) if (hits(b, x, y, z, r, h)) return false;
+  return true;
+}
+
+/** Avance un corps d'un pas de temps (dt <= 1/30 s conseillé). */
+export function stepBody(p: Body, boxes: Box[], dt: number, gravity: number): void {
+  const wasGround = p.ground;
+  p.bounced = false;
+  moveAxis(p, boxes, 'x', p.vx * dt, wasGround);
+  moveAxis(p, boxes, 'z', p.vz * dt, wasGround);
+
+  p.vy = Math.max(p.vy - gravity * dt, -30);
+  p.y += p.vy * dt;
+  p.ground = false;
+  for (const b of boxes) {
+    if (!hits(b, p.x, p.y, p.z, p.r, p.h)) continue;
+    if (p.vy <= 0) {
+      p.y = b.y1;
+      if (b.bounce && p.vy < -5) { p.vy = Math.min(-p.vy * 1.12, 12.5); p.bounced = true; }
+      else { p.vy = 0; p.ground = true; }
+    } else { p.y = b.y0 - p.h - 1e-4; p.vy = 0; }
+  }
+}
+
+function moveAxis(p: Body, boxes: Box[], ax: 'x' | 'z', d: number, canStep: boolean) {
+  if (!d) return;
+  p[ax] += d;
+  for (const b of boxes) {
+    if (!hits(b, p.x, p.y + 1e-3, p.z, p.r, p.h - 2e-3)) continue;
+    const up = b.y1 - p.y;
+    if (canStep && up <= STEP_UP && fits(boxes, p.x, b.y1 + 1e-3, p.z, p.r, p.h)) { p.y = b.y1 + 1e-3; continue; }
+    const lo = ax === 'x' ? b.x0 : b.z0, hi = ax === 'x' ? b.x1 : b.z1;
+    p[ax] = d > 0 ? lo - p.r - 1e-4 : hi + p.r + 1e-4;
+    if (ax === 'x') p.vx = 0; else p.vz = 0;
+  }
+}
+
+/** Cherche la place libre la plus proche (transformation, retour à la taille normale...). */
+export function unstick(boxes: Box[], x: number, y: number, z: number, r: number, h: number): { x: number; y: number; z: number } | null {
+  if (fits(boxes, x, y + 1e-3, z, r, h)) return { x, y, z };
+  for (const up of [0, 0.3, 0.7]) for (const d of [0.15, 0.3, 0.5, 0.75, 1, 1.3]) for (let a = 0; a < 12; a++) {
+    const nx = x + Math.cos((a * Math.PI) / 6) * d, nz = z + Math.sin((a * Math.PI) / 6) * d;
+    if (fits(boxes, nx, y + up + 1e-3, nz, r, h)) return { x: nx, y: y + up, z: nz };
+  }
+  return null;
+}
+
+/** Distance d'entrée du rayon dans la boîte, ou Infinity. */
+export function rayBox(b: Box, ox: number, oy: number, oz: number, dx: number, dy: number, dz: number): number {
+  let t0 = 0, t1 = Infinity;
+  const o = [ox, oy, oz], d = [dx, dy, dz], lo = [b.x0, b.y0, b.z0], hi = [b.x1, b.y1, b.z1];
+  for (let i = 0; i < 3; i++) {
+    if (Math.abs(d[i]) < 1e-9) { if (o[i] < lo[i] || o[i] > hi[i]) return Infinity; continue; }
+    let a = (lo[i] - o[i]) / d[i], c = (hi[i] - o[i]) / d[i];
+    if (a > c) [a, c] = [c, a];
+    if (a > t0) t0 = a;
+    if (c < t1) t1 = c;
+    if (t0 > t1) return Infinity;
+  }
+  return t0;
+}
+
+export function boxAt(x: number, y: number, z: number, r: number, h: number): Box {
+  return { x0: x - r, x1: x + r, z0: z - r, z1: z + r, y0: y, y1: y + h };
+}

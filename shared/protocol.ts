@@ -1,0 +1,31 @@
+// Messages échangés entre client et serveur.
+export interface Look { color: number; hat: number; face: number }
+export type Role = 'prop' | 'hunter' | 'none';
+export type Phase = 'lobby' | 'hide' | 'hunt' | 'end';
+export interface Settings { mode: string; map: string; duration: number; hide: number; hunters: number; max: number; events: boolean; public: boolean }
+
+export interface PlayerView { id: number; name: string; look: Look; level: number; role: Role; alive: boolean; ko: boolean; form: string; online: boolean; wins: number }
+export interface DecoyView { id: number; type: string; x: number; y: number; z: number; yaw: number }
+export interface MeView { hp: number; max: number; cds: Record<string, number>; koUntil: number; dashUntil: number; unlocked: boolean }
+export interface RoomView {
+  code: string; host: number; you: number; phase: Phase; settings: Settings; seed: number;
+  /** horodatages serveur (ms) */ now: number; endsAt: number; blindUntil: number; event: { id: string; until: number } | null;
+  solo: boolean; players: PlayerView[]; decoys: DecoyView[]; me: MeView; toggles: number[];
+}
+/** [id, x, y, z, yaw, pitch] */
+export type SnapRow = [number, number, number, number, number, number];
+export interface Snap { t: number; p: SnapRow[] }
+
+export interface ResultRow { id: number; name: string; look: Look; role: Role; won: boolean; survived: number; finds: number; shots: number; missed: number; transforms: number; taunts: number; dist: number; xp: number; award: string }
+export interface Results { winner: 'props' | 'hunters'; title: string; mode: string; rows: ResultRow[] }
+
+/** Effets ponctuels diffusés à tous (son, particules, messages). */
+export type Fx =
+  | { k: 'shot'; id: number; to: [number, number, number]; hit: 'player' | 'decor' | 'decoy' | 'none' }
+  | { k: 'hurt'; id: number } | { k: 'found'; id: number; by: number; text: string; x: number; y: number; z: number }
+  | { k: 'form'; id: number; type: string } | { k: 'squeak'; id: number; n: number; x: number; y: number; z: number; show: boolean }
+  | { k: 'emote'; id: number; n: number } | { k: 'dash'; id: number } | { k: 'honk'; id: number; x: number; y: number; z: number } | { k: 'hop' }
+  | { k: 'sonar'; heat: number } | { k: 'decoy'; x: number; y: number; z: number } | { k: 'ko'; id: number }
+  | { k: 'toggle'; i: number; on: boolean } | { k: 'event'; id: string } | { k: 'info'; text: string };
+
+export interface Ack { ok: boolean; error?: string; code?: string }

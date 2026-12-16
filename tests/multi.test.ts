@@ -1,0 +1,213 @@
+// Tests de bout en bout : un vrai serveur et de vrais clients Socket.IO, un par joueur.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { io, type Socket } from 'socket.io-client';
+import type { AddressInfo } from 'node:net';
+import { createGameServer } from '../server/app.ts';
+import { buildWorld, type World } from '../shared/world.ts';
+import { mapById } from '../shared/maps/index.ts';
+import { PROPS } from '../shared/props.ts';
+import { HUNTER, PROTOCOL } from '../shared/rules.ts';
+import type { Ack, Fx, Results, RoomView, Snap } from '../shared/protocol.ts';
+
+const sleep = (ms: number) => new Promise(r => setTimeout(r, ms));
+async function until(f: () => unknown, what: string, ms = 4000) { const t = Date.now(); while (!f()) { if (Date.now() - t > ms) throw new Error('délai dépassé : ' + what); await sleep(15); } }
+
+class Bot {
+  s!: Socket; st!: RoomView; snap?: Snap; fx: Fx[] = []; chat: any[] = []; res?: Results; pos = [0, 0, 0]; n = 0; corrections = 0;
+  constructor(readonly url: string, readonly name: string, readonly token = 'jeton-' + Math.random().toString(36).slice(2)) { this.open(); }
+  open() {
+    this.s = io(this.url, { transports: ['websocket'], forceNew: true, reconnection: false });
+    this.s.on('state', v => this.st = v); this.s.on('snap', v => this.snap = v); this.s.on('fx', v => this.fx.push(v)); this.s.on('chat', v => this.chat.push(v)); this.s.on('results', v => this.res = v);
+    this.s.on('pos', ([x, y, z, n]) => { this.pos = [x, y, z]; this.n = n; this.corrections++; });
+  }
+  call(ev: string, extra = {}): Promise<Ack> { return new Promise(r => this.s.emit(ev, { v: PROTOCOL, token: this.token, name: this.name, look: { color: 1, hat: 0, face: 0 }, level: 1, ...extra }, r)); }
+  get me() { return this.st.players.find(p => p.id === this.st.you)!; }
+  move(x: number, y: number, z: number) { this.pos = [x, y, z]; this.s.emit('move', [x, y, z, 0, 0, this.n]); }
+  shootAt(x: number, y: number, z: number) { this.s.emit('shoot', [x - this.pos[0], y - this.pos[1] - HUNTER.eye, z - this.pos[2], Date.now()]); }
+}
+async function setup(t: any, n: number, timings = {}, settings = {}) {
+  const srv = createGameServer({ timings: { hide: 0.5, duration: 30, end: 0.3, grace: 2, ...timings } });
+  await new Promise<void>(r => srv.listen(0, r));
+  const url = `http://localhost:${(srv.address() as AddressInfo).port}`;
+  const bots = Array.from({ length: n }, (_, i) => new Bot(url, 'Joueur ' + (i + 1)));
+  t.after(() => { bots.forEach(b => b.s.close()); srv.closeAllConnections(); srv.close(); });
+  const code = (await bots[0].call('create')).code!;
+  for (const b of bots.slice(1)) assert.ok((await b.call('join', { code: code.toLowerCase() })).ok);
+  bots[0].s.emit('settings', settings);
+  await until(() => bots.every(b => b.st?.players.length === n), 'tous dans le salon');
+  return { url, bots, code };
+}
+async function begin(bots: Bot[]) {
+  bots.forEach(b => { b.fx = []; b.res = undefined; });
+  bots[0].s.emit('start');
+  await until(() => bots.every(b => b.st.phase === 'hide' && b.n > 0), 'phase de cachette');
+  return { hunters: bots.filter(b => b.me.role === 'hunter'), props: bots.filter(b => b.me.role === 'prop') };
+}
+const hunting = (b: Bot[]) => until(() => b.every(x => x.st.phase === 'hunt'), 'chasse');
+/** Amène un bot près d'un point en lignes droites, sans collision à gérer : on téléporte par petits pas valides. */
+const world = (b: Bot): World => buildWorld(mapById(b.st.settings.map), b.st.seed);
+
+test('salon : 12 joueurs entrent, le 13e est refusé, codes invalides refusés', async t => {
+  const { url, bots, code } = await setup(t, 12);
+  const extra = new Bot(url, 'Trop tard'); bots.push(extra);
+  assert.deepEqual(await extra.call('join', { code }), { ok: false, error: 'Ce salon est complet.' });
+  assert.equal((await extra.call('join', { code: 'ZZZZ' })).ok, false);
+  assert.equal((await extra.call('create', { v: -1 })).ok, false);
+  const { hunters, props } = await begin(bots.slice(0, 12));
+  assert.equal(hunters.length, 3); assert.equal(props.length, 9);
+});
+
+test('cachette : les Fouineurs ne reçoivent aucune position ni forme de Bidule', async t => {
+  const { bots } = await setup(t, 5, { hide: 1.2 });
+  const { hunters: [h], props } = await begin(bots);
+  const w = world(props[0]);
+  // un Bidule se transforme pendant la cachette
+  const p = props.find(b => w.decor.some(d => near(b, d)));
+  if (p) { p.s.emit('transform', w.decor.findIndex(d => near(p, d))); await until(() => p.me.form !== 'blob', 'transformation'); }
+  await sleep(200);
+  assert.equal(h.snap!.p.length, 1);
+  assert.equal(props[0].snap!.p.length, 5);
+  assert.ok(h.st.players.every(x => x.form === 'blob'));
+  assert.ok(!h.fx.some(f => f.k === 'form'));
+  await hunting(bots); await sleep(120);
+  assert.equal(h.snap!.p.length, 5);
+});
+const near = (b: Bot, d: { type: string; x: number; y: number; z: number }) => Math.hypot(d.x - b.pos[0], d.y - b.pos[1], d.z - b.pos[2]) < 3.5;
+
+test('déplacement : mouvement normal accepté et diffusé, téléportation et traversée de mur refusées', async t => {
+  const { bots } = await setup(t, 5);
+  const { props } = await begin(bots); const p = props[0], other = props[1];
+  const c0 = p.corrections, [x, y, z] = p.pos;
+  const dir = [[1, 0], [-1, 0], [0, 1], [0, -1]][0];
+  for (let i = 1; i <= 8; i++) { p.move(x + dir[0] * 0.12 * i, y, z + dir[1] * 0.12 * i); await sleep(45); }
+  await sleep(120);
+  const row = other.snap!.p.find(r => r[0] === p.st.you)!;
+  assert.equal(p.corrections, c0);
+  assert.ok(Math.abs(row[1] - (x + 0.96)) < 0.01);
+  p.move(x + 15, y, z); await until(() => p.corrections === c0 + 1, 'correction téléportation');
+  assert.ok(Math.abs(p.pos[0] - (x + 0.96)) < 0.01);
+  p.move(p.pos[0], -0.8, p.pos[2]); await until(() => p.corrections === c0 + 2, 'correction sous le sol');
+  p.move(p.pos[0], 9, p.pos[2]); await until(() => p.corrections === c0 + 3, 'correction vol');
+});
+
+test('tirs : un Bidule trouvé est éliminé, la manche se termine, l’XP et les résultats arrivent', async t => {
+  const { bots } = await setup(t, 5, { duration: 60, hide: 0.2 });
+  // mini-salle d'essai : on place le Fouineur en vue d'un Bidule grâce à un long trajet dans le jardin
+  const { hunters: [h], props } = await begin(bots);
+  await hunting(bots);
+  for (const p of props) await walk(p, [[3, 17 + props.indexOf(p) * 0.5]]);
+  for (const p of props) {
+    for (let i = 0; i < 12 && p.me.alive; i++) { h.shootAt(p.pos[0], p.pos[1] + 0.5, p.pos[2]); await sleep(400); }
+    assert.equal(p.me.alive, false, 'Bidule trouvé');
+  }
+  await until(() => bots.every(b => b.res), 'résultats');
+  assert.equal(h.res!.winner, 'hunters');
+  const row = h.res!.rows.find(r => r.id === h.st.you)!;
+  assert.equal(row.finds, 4); assert.ok(row.won && row.xp > 100 && row.award.length > 3);
+  assert.equal(h.fx.filter(f => f.k === 'found').length, 4);
+  await until(() => bots.every(b => b.st.phase === 'lobby'), 'retour au salon');
+  const again = await begin(bots); // rejouer + rotation des rôles
+  assert.notEqual(again.hunters[0], h);
+});
+
+test('taper sur le décor coûte de l’énergie puis assomme', async t => {
+  const { bots } = await setup(t, 2, { hide: 0.2 });
+  const { hunters: [h] } = await begin(bots); await hunting(bots);
+  const w = world(h), eye = [h.pos[0], h.pos[1] + HUNTER.eye, h.pos[2]];
+  const { castWorld } = await import('../shared/world.ts');
+  const tgt = w.decor.find((d, i) => { const v = [d.x - eye[0], d.y + PROPS[d.type].h / 2 - eye[1], d.z - eye[2]], L = Math.hypot(...v); const c = castWorld(w, eye[0], eye[1], eye[2], v[0] / L, v[1] / L, v[2] / L, 70); return c.kind === 'decor' && c.index === i; })!;
+  for (let i = 0; i < 12; i++) { h.shootAt(tgt.x, tgt.y + PROPS[tgt.type].h / 2, tgt.z); await sleep(400); }
+  assert.ok(h.me.ko && h.fx.some(f => f.k === 'ko'));
+});
+
+test('fin du chrono : les Bidules gagnent', async t => {
+  const { bots } = await setup(t, 5, { duration: 0.6, hide: 0.2 });
+  await begin(bots); await until(() => bots.every(b => b.res), 'résultats');
+  assert.equal(bots[0].res!.winner, 'props');
+});
+
+test('infection : le Bidule trouvé devient Fouineur, le dernier gagne', async t => {
+  const { bots } = await setup(t, 3, { hide: 0.2, duration: 60 }, { mode: 'infection' });
+  const { hunters: [h], props } = await begin(bots); await hunting(bots);
+  await until(() => props[0].st.phase === 'hunt', 'chasse');
+  await walk(props[0], [[3, 17]]);
+  for (let i = 0; i < 6 && props[0].me.alive; i++) { h.shootAt(props[0].pos[0], 0.5, props[0].pos[2]); await sleep(400); }
+  await until(() => bots.every(b => b.res), 'résultats');
+  assert.equal(h.res!.winner, 'props');
+  assert.deepEqual(h.res!.rows.filter(r => r.won).map(r => r.id), [props[1].st.you]);
+});
+
+test('reconnexion : on retrouve sa place, son rôle et sa position ; sinon on est retiré', async t => {
+  const { bots, code } = await setup(t, 5, { duration: 60, hide: 0.2, grace: 1.2 });
+  const { props } = await begin(bots); await hunting(bots);
+  const p = props[0], id = p.st.you, pos = [...p.pos];
+  p.s.disconnect();
+  await until(() => props[1].st.players.find(q => q.id === id)?.online === false, 'déconnexion vue');
+  p.open(); assert.ok((await p.call('join', { code, back: true })).ok);
+  await until(() => p.st.you === id && p.st.phase === 'hunt', 'retour');
+  assert.equal(p.me.role, 'prop'); assert.ok(p.me.alive); assert.deepEqual(p.pos, pos);
+  p.s.disconnect();
+  await until(() => !props[1].st.players.some(q => q.id === id), 'retiré après le délai', 3000);
+});
+
+test('cache-cache : pendant les vagues, les Fouineurs sont aveuglés et figés', async t => {
+  const { bots } = await setup(t, 3, { hide: 0.2, duration: 60, speed: 35 }, { mode: 'waves' });
+  const { hunters: [h], props } = await begin(bots); await hunting(bots);
+  await until(() => h.st.blindUntil > Date.now(), 'yeux bandés'); await sleep(150);
+  assert.equal(h.snap!.p.length, 1); assert.equal(props[0].snap!.p.length, 3);
+  h.move(h.pos[0] + 0.3, 0, h.pos[2]); await sleep(60); const c = h.corrections; h.move(h.pos[0] + 1, 0, h.pos[2]); await until(() => h.corrections > c, 'Fouineur figé');
+  await until(() => h.snap!.p.length === 3, 'recherche reprend', 12000);
+});
+
+test('chaos : un événement se déclenche chez tout le monde puis s’arrête', async t => {
+  const { bots } = await setup(t, 5, { hide: 0.2, duration: 60, speed: 20 }, { mode: 'chaos' });
+  await begin(bots); await until(() => bots.every(b => b.st.event), 'événement');
+  assert.equal(new Set(bots.map(b => b.st.event!.id)).size, 1);
+  await until(() => bots.every(b => !b.st.event), 'fin de l’événement', 18000);
+});
+
+test('capacités : leurre, turbo, provocation, flair, klaxon et temps de recharge', async t => {
+  const { bots } = await setup(t, 3, { hide: 0.2, duration: 60, speed: 40 });
+  const { hunters: [h], props } = await begin(bots); await hunting(bots); const p = props[0], w = world(p);
+  p.s.emit('ability', 'decoy'); await sleep(100); assert.equal(p.st.decoys.length, 0, 'pas de leurre sans déguisement');
+  const c = w.decor.map((d, i) => ({ d, i })).sort((a, b) => Math.hypot(a.d.x - p.pos[0], a.d.z - p.pos[2]) + a.d.y * 9 - Math.hypot(b.d.x - p.pos[0], b.d.z - p.pos[2]) - b.d.y * 9)[0];
+  if (!near(p, c.d)) { const a = Math.atan2(p.pos[2] - c.d.z, p.pos[0] - c.d.x); for (const o of [0, 0.5, -0.5, 1, -1, 2, -2, 3]) { try { await walk(p, [[c.d.x + Math.cos(a + o) * 2.2, c.d.z + Math.sin(a + o) * 2.2]]); break; } catch { /* angle suivant */ } } }
+  p.s.emit('transform', c.i); await until(() => p.me.form === c.d.type, 'transformation');
+  p.s.emit('ability', 'decoy'); await until(() => h.st.decoys.length === 1, 'leurre visible'); assert.equal(h.st.decoys[0].type, c.d.type);
+  p.s.emit('ability', 'dash'); p.s.emit('ability', 'dash'); p.s.emit('taunt'); h.s.emit('ability', 'sonar'); await sleep(250); h.s.emit('ability', 'honk'); await sleep(1100); h.s.emit('ability', 'honk'); await sleep(200);
+  assert.equal(h.fx.filter(f => f.k === 'dash').length, 1); assert.equal(h.fx.filter(f => f.k === 'sonar').length, 1); assert.equal(p.fx.filter(f => f.k === 'sonar').length, 0);
+  assert.equal(h.fx.filter(f => f.k === 'honk').length, 1); assert.ok(h.fx.some(f => f.k === 'squeak'));
+});
+
+test('hôte parti : un autre prend le relais ; chat séparé par camp en manche', async t => {
+  const { bots } = await setup(t, 5, { hide: 0.2, duration: 60 });
+  bots[1].s.emit('chat', 'coucou   <b>tout le monde</b>');
+  await until(() => bots.every(b => b.chat.length === 1), 'chat salon');
+  const { hunters: [h], props } = await begin(bots); await hunting(bots);
+  bots.forEach(b => b.chat = []); await sleep(450); // anti-spam du chat
+  props[0].s.emit('chat', 'je suis la tasse'); await sleep(150);
+  assert.equal(h.chat.length, 0); assert.equal(props[1].chat.length, 1);
+  const old = bots[0].st.host; bots[0].s.emit('leave');
+  await until(() => bots[1].st.host !== old, 'nouvel hôte');
+});
+
+test('partie rapide : deux inconnus se retrouvent dans le même salon public', async t => {
+  const { bots, url } = await setup(t, 2); const a = new Bot(url, 'A'), b = new Bot(url, 'B'); bots.push(a, b);
+  const ra = await a.call('quick'), rb = await b.call('quick');
+  assert.equal(ra.code, rb.code); assert.notEqual(ra.code, bots[0].st.code);
+});
+
+// Marche réelle : recherche de chemin sur grille puis pas de 0,25 unité à vitesse autorisée.
+async function walk(b: Bot, pts: [number, number][]) {
+  const { fits } = await import('../shared/physics.ts');
+  const w = world(b), S = 0.5, ok = (x: number, z: number) => fits(w.boxes, x, 0.1, z, 0.46, 1.1);
+  for (const [tx, tz] of pts) {
+    const sx = b.pos[0], sz = b.pos[2], goal = [Math.round((tx - sx) / S), Math.round((tz - sz) / S)], prev = new Map<string, string>(), q: [number, number][] = [[0, 0]]; prev.set('0,0', '');
+    for (let i = 0; i < q.length && !prev.has(goal + ''); i++) for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const n: [number, number] = [q[i][0] + dx, q[i][1] + dz]; if (!prev.has(n + '') && Math.abs(n[0]) < 200 && Math.abs(n[1]) < 200 && ok(sx + n[0] * S, sz + n[1] * S)) { prev.set(n + '', q[i] + ''); q.push(n); } }
+    assert.ok(prev.has(goal + ''), 'chemin trouvé'); const path: string[] = []; for (let k = goal + ''; k; k = prev.get(k)!) path.unshift(k);
+    const c0 = b.corrections;
+    for (const k of path.slice(1)) { const [gx, gz] = k.split(',').map(Number); b.move(sx + gx * S, 0, sz + gz * S); await sleep(90); }
+    await sleep(80); assert.equal(b.corrections, c0, 'marche sans correction');
+  }
+}

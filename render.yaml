@@ -1,0 +1,13 @@
+# Déploiement du serveur sur Render (plan gratuit) : New > Blueprint > choisir ce dépôt.
+services:
+  - type: web
+    name: planquoi
+    runtime: node
+    plan: free
+    region: frankfurt
+    buildCommand: npm ci && npm run build
+    startCommand: npm start
+    healthCheckPath: /health
+    envVars:
+      - key: NODE_VERSION
+        value: "22"
