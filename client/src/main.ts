@@ -18,8 +18,11 @@ import { levelOf } from '../../shared/rules.ts';
 const canvas = document.getElementById('view') as HTMLCanvasElement, ui = document.getElementById('ui')!;
 const params = new URLSearchParams(location.search);
 let invite = (params.get('salon') ?? '').toUpperCase().replace(/[^A-Z]/g, '').slice(0, 4);
-let st: RoomView | null = null, status: 'wake' | 'on' | 'off' = 'wake', results: { r: Results; gain: Gain | null; seen: boolean } | null = null, busy = false, pause = false, chatOpen = false;
+let st: RoomView | null = null, status: 'wake' | 'on' | 'off' = 'wake', results: { r: Results; gain: Gain | null; seen: boolean; seen2?: boolean } | null = null, busy = false, pause = false, chatOpen = false;
 
+try { if (!document.createElement('canvas').getContext('webgl2')) throw 0; } catch {
+  ui.append(h('div.modal', null, h('section.card', null, h('h2', null, 'La 3D est désactivée'), h('p', null, 'Ton navigateur ne peut pas afficher le jeu. Active l’accélération matérielle dans ses paramètres, ou essaie avec Chrome, Edge ou Firefox à jour.'))));
+}
 const game = new Game(canvas, () => net, { hint: (t, k) => hint(t, k), hit: () => flash(els.cross, 'hit', 160), hurtMe: () => flash(els.hurt, 'on', 350) });
 game.stage.setQuality(profile.opt.low);
 const net: Net = new Net({
@@ -85,6 +88,13 @@ function home() {
 }
 
 // ───────── Salon ─────────
+/** Choix de la carte, partagé par le salon et l'écran de résultats. */
+function mapPicker(v: RoomView) {
+  const s = v.settings, host = v.host === v.you, set = (map: string) => { sfx.click(); net.send('settings', { map }); };
+  return h('div.maps', null, MAPS.map(m => h('button.map' + (m.id === s.map ? '.on' : ''), { type: 'button', disabled: !host, title: m.tagline, 'aria-pressed': String(m.id === s.map), onclick: () => set(m.id) }, h('b', null, m.name))),
+    host && h('button.map.rnd', { type: 'button', onclick: () => { const o = MAPS.filter(m => m.id !== s.map); set(o[Math.floor(Math.random() * o.length)].id); } }, h('b', null, 'Au hasard')));
+}
+const mapName = (v: RoomView) => MAPS.find(m => m.id === v.settings.map)?.name ?? '';
 function lobby(v: RoomView) {
   game.setMenu(v.players); const s = v.settings, host = v.host === v.you, set = (d: Partial<Settings>) => { sfx.click(); net.send('settings', d); }, link = `${location.origin}${location.pathname}?salon=${v.code}`;
   const sel = (label: string, k: keyof Settings, opts: [number, string][]) => h('label.sel', null, h('span', null, label), h('select', { disabled: !host, onchange: (e: Event) => set({ [k]: Number((e.target as HTMLSelectElement).value) }) }, opts.map(([o, t]) => h('option', { value: String(o), selected: s[k] === o }, t))));
@@ -94,11 +104,11 @@ function lobby(v: RoomView) {
   const scroll = els.screen.querySelector('.lobby')?.scrollTop ?? 0, focused = (document.activeElement as HTMLElement)?.closest('.screen') ? [...els.screen.querySelectorAll('button,select,input')].indexOf(document.activeElement!) : -1;
   fill(els.screen, h('div.lobby', null,
     h('header.room', null, h('div', null, h('span', null, 'Code du salon'), h('b.big', null, v.code)), btn('Copier le lien', 'yellow', () => copy(link, 'Lien copié. Envoie-le à tes amis !')), btn('Quitter', 'plain', quit)),
-    h('h2', null, 'Carte'), h('div.maps', null, MAPS.map(m => h('button.map' + (m.id === s.map ? '.on' : ''), { type: 'button', disabled: !host, title: m.tagline, 'aria-pressed': String(m.id === s.map), onclick: () => set({ map: m.id }) }, h('b', null, m.name))), host && h('button.map.rnd', { type: 'button', onclick: () => { const o = MAPS.filter(m => m.id !== s.map); set({ map: o[Math.floor(Math.random() * o.length)].id }); } }, h('b', null, 'Au hasard'))),
+    h('h2', null, host ? 'Choisis la carte' : 'Carte'), mapPicker(v), !host && h('p.note', null, `C’est ${v.players.find(p => p.id === v.host)?.name ?? 'l’hôte'}, l’hôte, qui choisit la carte et le mode. Pour choisir toi-même, quitte et crée ta partie.`),
     h('h2', null, 'Mode de jeu'), h('div.modes', null, MODES.map(m => h('button.mode.m-' + m.id + (m.id === s.mode ? '.on' : ''), { type: 'button', disabled: !host, title: m.tagline, 'aria-pressed': String(m.id === s.mode), onclick: () => set({ mode: m.id }) }, h('b', null, m.name)))), h('p.desc', null, mode.desc),
     h('h2', null, 'Réglages'), h('div.opts', null, !mode.rush && sel('Chasse', 'duration', R.DURATIONS.map(d => [d, `${d / 60} min`.replace('.', ',')])), sel('Cachette', 'hide', R.HIDE_TIMES.map(d => [d, `${d} s`])), !mode.oneHunter && sel('Fouineurs', 'hunters', [[0, 'Auto'], [1, '1'], [2, '2'], [3, '3'], [4, '4']]), sel('Joueurs max', 'max', Array.from({ length: 11 }, (_, i) => [i + 2, String(i + 2)] as [number, string]).filter(([o]) => o >= n)), !mode.events && chk('Événements aléatoires', 'events'), chk('Salon public', 'public')),
     h('h2', null, `Joueurs ${n}/${s.max}`), h('ul.players', null, v.players.map(p => h('li' + (p.online ? '' : '.off'), null, h('i', { style: `--c:${R.COLORS[p.look.color]}` }), h('b', null, p.name), h('small', null, [p.id === v.host && 'hôte', p.id === v.you && 'toi', `niv. ${p.level}`, p.wins > 0 && `${p.wins} victoire${p.wins > 1 ? 's' : ''}`, !p.online && 'déconnecté'].filter(Boolean).join(' · ')), host && p.id !== v.you && h('button.x', { type: 'button', 'aria-label': `Retirer ${p.name}`, title: 'Retirer du salon', onclick: () => net.send('kick', p.id) }, '✕')))),
-    h('footer', null, host ? btn(n === 1 ? 'Visiter la carte en solo' : 'Lancer la partie', 'red.big', () => { net.send('start'); grab(canvas); }) : h('p.wait', null, `${v.players.find(p => p.id === v.host)?.name ?? 'L’hôte'} va lancer la partie…`),
+    h('footer', null, host ? btn(n === 1 ? `Visiter : ${mapName(v)}` : `Lancer : ${mapName(v)}`, 'red.big', () => { net.send('start'); grab(canvas); }) : h('p.wait', null, `${v.players.find(p => p.id === v.host)?.name ?? 'L’hôte'} va lancer la partie…`),
       h('p.note', null, n === 1 ? 'Seul, tu peux explorer et t’entraîner. Dès 2 joueurs la partie est une vraie manche ; à partir de 5, c’est là que ça devient drôle.' : `${nh} Fouineur${nh > 1 ? 's' : ''} contre ${n - nh} Bidule${n - nh > 1 ? 's' : ''}.`),
       h('div.pair', null, btn('Mon personnage', 'plain', () => customPanel(() => net.send('look', net.hello()))), btn('Paramètres', 'plain', () => settingsPanel(() => game.stage.setQuality(profile.opt.low))), btn('Comment jouer', 'plain', helpPanel)))));
   els.screen.querySelector('.lobby')!.scrollTop = scroll; if (focused >= 0) (els.screen.querySelectorAll('button,select,input')[focused] as HTMLElement)?.focus({ preventScroll: true });
@@ -108,10 +118,13 @@ function quit() { net.leave(); st = null; game.st = null; results = null; pause 
 // ───────── Résultats ─────────
 function resultScreen(v: RoomView) {
   game.setMenu(v.players); const { r, gain } = results!, me = r.rows.find(x => x.id === v.you), host = v.host === v.you, l = levelOf(profile.xp);
-  fill(els.screen, h('div.results.' + (me ? (me.won ? 'win' : 'loss') : 'win'), null, h('h1', null, me ? (me.won ? 'Victoire !' : 'Défaite…') : 'Fin de manche'), h('p.tag', null, r.title),
+  const again = results!.seen2; results!.seen2 = true; const top = els.screen.querySelector('.results')?.scrollTop ?? 0;
+  fill(els.screen, h('div.results.' + (again ? 'still.' : '') + (me ? (me.won ? 'win' : 'loss') : 'win'), null, h('h1', null, me ? (me.won ? 'Victoire !' : 'Défaite…') : 'Fin de manche'), h('p.tag', null, r.title),
     gain && h('div.lvl', null, h('b', null, `+${gain.xp} XP`), h('div.bar', null, h('i', { style: `width:${(100 * l.into) / l.need}%` })), h('span', null, gain.to > gain.from ? `Niveau ${gain.to} atteint !` : `Niveau ${l.level}`)), gain && gain.unlocked.length > 0 && h('p.unlock', null, `Débloqué : ${gain.unlocked.join(', ')}`),
     h('ol.rows', null, r.rows.map((x, i) => h('li' + (x.id === v.you ? '.me' : ''), { style: `--c:${R.COLORS[x.look.color]};--d:${i * 70}ms` }, h('i'), h('div', null, h('b', null, x.name), h('em', null, x.award)), h('span.' + x.role, null, x.role === 'prop' ? 'Bidule' : 'Fouineur'), h('span.d', null, x.role === 'prop' ? `${x.survived} s cachés` : `${x.finds} trouvé${x.finds > 1 ? 's' : ''}`), h('span.xp', null, `+${x.xp}`)))),
-    h('div.pair', null, host ? btn('Rejouer', 'red.big', () => { net.send('start'); grab(canvas); }) : h('p.wait', null, 'En attente de l’hôte pour rejouer…'), btn('Retour au salon', 'yellow', () => { results = null; screen(); }))));
+    host && h('h2', null, 'Prochaine carte'), host && mapPicker(v),
+    h('div.pair', null, host ? btn(`Rejouer : ${mapName(v)}`, 'red.big', () => { net.send('start'); grab(canvas); }) : h('p.wait', null, 'En attente de l’hôte pour rejouer…'), btn('Retour au salon', 'yellow', () => { results = null; screen(); }))));
+  els.screen.querySelector('.results')!.scrollTop = top;
 }
 
 // ───────── Changement d'état ─────────
