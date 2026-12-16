@@ -1,11 +1,42 @@
 // Petit outil pour écrire une carte : chaque meuble crée à la fois sa collision et son dessin.
 import type { Box } from '../physics.ts';
 import { box as pbox, type Prim } from '../prims.ts';
+import { PROPS } from '../props.ts';
+import type { Item } from './types.ts';
 
 /** Hauteur des murs invisibles qui ferment la carte. */
 export const SKY = 60;
 interface Opt { r?: number; bounce?: boolean; hidden?: boolean }
 export class Builder {
+  items: Item[] = []; private fixed = new Set<Box | Prim>(); private used = new Map<Box | Prim, number>();
+  constructor(private mapId: string) {}
+  /** Déclare un meuble : tout ce dont le centre est dans la zone (et le bas entre y0 et y1) en fait partie. Déclarer les petits avant les grands. */
+  item(name: string, un: string, x0: number, x1: number, z0: number, z1: number, y0 = -1, y1 = 99) {
+    const In = (x: number, y: number, z: number) => x >= x0 && x <= x1 && z >= z0 && z <= z1 && y >= y0 && y <= y1, free = (o: Box | Prim) => !this.fixed.has(o) && !this.used.has(o);
+    const S = this.solids.filter(b => free(b) && In((b.x0 + b.x1) / 2, b.y0, (b.z0 + b.z1) / 2)), V = this.visuals.filter(p => free(p) && In(p.x, p.y, p.z));
+    if (!S.length || !V.length) throw new Error(`${this.mapId} : meuble introuvable « ${name} » (${x0}, ${z0})`);
+    return this.register(name, un, S, V);
+  }
+  private register(name: string, un: string, S: Box[], V: Prim[]) {
+    const lo = (k: 'x0' | 'y0' | 'z0') => Math.min(...S.map(b => b[k])), hi = (k: 'x1' | 'y1' | 'z1') => Math.max(...S.map(b => b[k]));
+    const b = { x0: lo('x0'), x1: hi('x1'), y0: lo('y0'), y1: hi('y1'), z0: lo('z0'), z1: hi('z1') }, x = (b.x0 + b.x1) / 2, z = (b.z0 + b.z1) / 2, y = b.y0, n = this.items.length, id = `${this.mapId}:${n}`;
+    const w = b.x1 - b.x0, d = b.z1 - b.z0, h = b.y1 - b.y0;
+    for (const o of [...S, ...V]) this.used.set(o, n);
+    this.items.push({ id, name, x, y, z, box: b });
+    PROPS[id] = { id, name, un, r: Math.min(2.1, Math.max(0.42, Math.min(w, d) * 0.425)), h: Math.min(7, Math.max(0.5, h)), hp: Math.round(Math.min(170, 90 + w * d * h * 0.6)), vh: h, vw: Math.max(w, d),
+      parts: V.map(p => ({ ...p, x: p.x - x, y: p.y - y, z: p.z - z })), hit: S.map(s => ({ x0: s.x0 - x, x1: s.x1 - x, y0: s.y0 - y, y1: s.y1 - y, z0: s.z0 - z, z1: s.z1 - z })) };
+    return this;
+  }
+  /** Termine la carte : tout bloc visible oublié devient un meuble à part entière. `ground` = nombre de sols ajoutés devant la liste. */
+  finish(ground = 1) {
+    for (const b of this.solids) if (!this.fixed.has(b) && !this.used.has(b)) {
+      const V = this.visuals.filter(p => !this.fixed.has(p) && !this.used.has(p) && Math.abs(p.x - (b.x0 + b.x1) / 2) < 0.01 && Math.abs(p.z - (b.z0 + b.z1) / 2) < 0.01 && p.y >= b.y0 - 0.01 && p.y <= b.y1);
+      if (V.length) this.register('Bloc', 'un', [b], V);
+    }
+    return { items: this.items, itemOf: [...Array<number>(ground).fill(-1), ...this.solids.map(b => this.used.get(b) ?? -1)] };
+  }
+  /** Retient que tout ce qui a été ajouté depuis (s, v) est un mur. */
+  private fix(s: number, v: number) { for (const o of [...this.solids.slice(s), ...this.visuals.slice(v)]) this.fixed.add(o); return this; }
   /** devant chaque porte, rien ne doit apparaître */ clear: { x0: number; z0: number; x1: number; z1: number }[] = [];
   solids: Box[] = []; visuals: Prim[] = [];
   /** Bloc solide centré en x,z, posé à la hauteur y. */
@@ -33,9 +64,9 @@ export class Builder {
   }
   /** Clôture invisible (haute) autour d'une carte en plein air. */
   fence(x0: number, z0: number, x1: number, z1: number, north = true) {
-    const cx = (x0 + x1) / 2, cz = (z0 + z1) / 2, W = x1 - x0 + 2, D = z1 - z0 + 2;
+    const s0 = this.solids.length, v0 = this.visuals.length, cx = (x0 + x1) / 2, cz = (z0 + z1) / 2, W = x1 - x0 + 2, D = z1 - z0 + 2;
     for (const [x, z, w, d] of [...(north ? [[cx, z0 - 0.5, W, 1]] : []), [cx, z1 + 0.5, W, 1], [x0 - 0.5, cz, 1, D], [x1 + 0.5, cz, 1, D]]) this.block(x, 0, z, w, SKY, d, '#fff', { hidden: true });
-    return this;
+    return this.fix(s0, v0);
   }
   /** Pente : petites marches montées sans sauter, habillées d'une planche. */
   ramp(x0: number, x1: number, z: number, d: number, y0: number, y1: number, c: string) {
@@ -45,7 +76,7 @@ export class Builder {
   }
   /** Mur le long de x (axis 'x') ou de z, avec ouvertures. ca / cb = couleur de chaque face. */
   wall(axis: 'x' | 'z', at: number, from: number, to: number, H: number, ca: string, cb: string, gaps: { at: number; w: number; h: number }[] = [], trim = '#fff6e3') {
-    const T = 0.8;
+    const T = 0.8, s0 = this.solids.length, v0 = this.visuals.length;
     const seg = (a: number, b: number, y: number, h: number) => {
       if (b - a < 0.01 || h <= 0) return;
       const c = (a + b) / 2, L = b - a;
@@ -73,6 +104,6 @@ export class Builder {
       p = b;
     }
     seg(p, to, 0, H);
-    return this;
+    return this.fix(s0, v0);
   }
 }

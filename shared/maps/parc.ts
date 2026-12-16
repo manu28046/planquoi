@@ -3,7 +3,7 @@ import { box, cone, cyl, sph, torus } from '../prims.ts';
 import { Builder } from './builder.ts';
 import type { MapDef, Zone } from './types.ts';
 
-const b = new Builder(), INK = '#2c3350', CREAM = '#fff6e3', RED = '#ff5a3c', YEL = '#ffc531', BLUE = '#4aa8ff', PINK = '#ff8fc0', VIO = '#8f6be8', MINT = '#3ecfa4', WOOD = '#c98249';
+const b = new Builder('parc'), INK = '#2c3350', CREAM = '#fff6e3', RED = '#ff5a3c', YEL = '#ffc531', BLUE = '#4aa8ff', PINK = '#ff8fc0', VIO = '#8f6be8', MINT = '#3ecfa4', WOOD = '#c98249';
 const zones: Zone[] = [], SNACK = ['popcorn', 'candy', 'ice', 'burger', 'soda'], TOY = ['teddy', 'duck', 'ball', 'drum', 'gift'];
 b.fence(-36, -30, 36, 30);
 for (let i = 0; i < 37; i++) for (const z of [-30, 30]) b.draw(box(-36 + i * 2, 0, z, 1.7, 4.4 + (i % 2) * 0.6, 0.35, i % 2 ? RED : CREAM, { r: 0.2 })); for (let i = 0; i < 30; i++) for (const x of [-36, 36]) b.draw(box(x, 0, -29 + i * 2, 0.35, 4.4 + (i % 2) * 0.6, 1.7, i % 2 ? RED : CREAM, { r: 0.2 }));
@@ -42,9 +42,15 @@ for (const [x, z, w, d] of [[-26, 14, 10, 0.9], [-26, 22.2, 10, 0.9], [-30.6, 18
 // guirlandes de lampions
 b.draw(...Array.from({ length: 22 }, (_, i) => sph(-32 + i * 3, 9 + Math.abs((i % 6) - 3) * 0.5, 15.5, 0.8, 0.8, 0.8, [YEL, RED, MINT, PINK][i % 4])));
 
+// ───────── Meubles dans lesquels on peut se transformer ─────────
+b.item('Carrousel', 'un', -7, 7, -7, 7).item('Wagon', 'un', 30, 33.2, 3.5, 9.5, 7.25, 9).item('Montagnes russes', 'des', 16, 33.6, -7.5, 14).item('Gradins', 'des', -33.4, -28.3, -7, 6);
+for (const x of [-12, 0, 12]) b.item('Stand', 'un', x - 4.5, x + 4.5, 18.4, 27).item('Marchepied', 'un', x + 4.55, x + 5.6, 18.4, 20.8);
+b.item('Château gonflable', 'un', -8, 8, -27.6, -15.2).item('Grande roue', 'une', 14, 34, -25, -19.5).item('Palais hanté', 'un', -33, -17.3, -29, -13.6).item('Bassin aux canards', 'un', -31.6, -20.4, 13, 23.2);
+
 export const parc: MapDef = {
   id: 'parc', name: 'Parc d’attractions', tagline: 'La file d’attente est suspecte.',
   density: 1,
+  ...b.finish(),
   bounds: { x0: -36, x1: 36, y0: -1, y1: 40, z0: -30, z1: 30 },
   solids: [{ x0: -70, x1: 70, y0: -4, y1: 0, z0: -70, z1: 70 }, ...b.solids], visuals: b.visuals,
   floors: [

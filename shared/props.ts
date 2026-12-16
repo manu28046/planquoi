@@ -1,8 +1,10 @@
 // Catalogue des objets. r = demi-largeur du collisionneur, h = hauteur. Les PV suivent le volume :
 // un gros objet se voit mieux mais encaisse mieux, un petit est discret mais fragile.
+import type { Box } from './physics.ts';
 import { box, cyl, sph, cone, torus, type Prim } from './prims.ts';
 
-export interface PropDef { id: string; name: string; /** article défini/indéfini pour les phrases */ un: string; r: number; h: number; hp: number; parts: Prim[] }
+export interface PropDef { id: string; name: string; /** article défini/indéfini pour les phrases */ un: string; r: number; h: number; hp: number; parts: Prim[];
+  /** Meuble géant : r et h ne servent qu'à se déplacer (il doit passer les portes), les tirs visent ces boîtes à la taille réelle. */ hit?: Box[]; /** hauteur et largeur affichées */ vh?: number; vw?: number }
 const W = '#fff6e3', INK = '#2c3350', RED = '#f4503a', YEL = '#ffc531', MINT = '#48cfa8', BLUE = '#4a9df0', PINK = '#ff8fbd', GREEN = '#5fb548', GREY = '#b9c3d4', ORA = '#ff9440', VIO = '#9b78e8';
 
 function def(id: string, name: string, un: string, r: number, h: number, parts: Prim[]): PropDef {

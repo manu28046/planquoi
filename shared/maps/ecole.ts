@@ -3,7 +3,7 @@ import { box, sph, torus } from '../prims.ts';
 import { Builder } from './builder.ts';
 import type { MapDef, Zone } from './types.ts';
 
-const b = new Builder(), H = 12, INK = '#2c3350', CREAM = '#fff6e3', WOOD = '#e0a866', DW = '#9c5f35', OUT = '#e98a63', A = '#ffe09a', B = '#a9d5f7', C = '#f6bfa5', K = '#bfe3c4';
+const b = new Builder('ecole'), H = 12, INK = '#2c3350', CREAM = '#fff6e3', WOOD = '#e0a866', DW = '#9c5f35', OUT = '#e98a63', A = '#ffe09a', B = '#a9d5f7', C = '#f6bfa5', K = '#bfe3c4';
 b.wall('x', -28, -36.4, 36.4, H, OUT, A); b.draw(box(3, 0, -27.55, 21.2, H, 0.12, B, { r: 0 }), box(25, 0, -27.55, 21.2, H, 0.12, C, { r: 0 }));
 b.wall('z', -36, -28, 2, H, OUT, A).wall('z', 36, -28, 2, H, C, OUT);
 b.wall('x', 2, -36.4, 14, H, K, OUT, [{ at: -26, w: 6, h: 8 }, { at: -2, w: 9, h: 9 }]).wall('x', 2, 14, 36.4, H, C, OUT, [{ at: 25, w: 7, h: 8 }]);
@@ -37,9 +37,16 @@ b.block(11, 0, 24, 2.4, 1.6, 2.4, '#ff5a3c').block(13.4, 0, 24, 2.4, 3.2, 2.4, '
 b.block(34, 0, 11, 0.5, 8, 0.5, INK).draw(box(33.4, 6.4, 11, 0.3, 3, 4, CREAM), torus(32.4, 5.8, 11, 1.8, 0.16, 1.8, '#ff5a3c', { rx: Math.PI / 2 }));
 b.draw(...[0, 1, 2, 3, 4, 5, 6].map(i => box(10 + i * 2.1, 0.01, 11, 1.9, 0.05, 1.9, ['#ff8fc0', '#ffc531', '#8fdcf5'][i % 3], { r: 0.02 })));
 
+// ───────── Meubles dans lesquels on peut se transformer ─────────
+for (const x of [-31, -23, -15, -2, 7]) b.item('Pupitre', 'un', x - 2.6, x + 2.6, -17.6, -14.4).item('Petite chaise', 'une', x - 1.2, x + 1.2, -14.3, -11.9);
+b.item('Bureau du prof', 'un', -33.1, -24.9, -25.3, -21.9).item('Tabouret', 'un', -24.8, -23, -24.8, -22.4).item('Meuble bas', 'un', -7.6, -5.2, -25.1, -18.9).item('Meuble bas', 'un', 10.5, 13.5, -26.6, -21.4).item('Casiers', 'des', -21.1, -8.8, -0.8, 1.8).item('Banc', 'un', -35.1, -28.9, -7.6, -6).item('Banc', 'un', -3.1, 2.1, -7.4, -5.6);
+for (const z of [-20, -11]) { b.item('Table de cantine', 'une', 17.9, 32.1, z - 1.8, z + 1.8); for (const s of [-3, 3]) b.item('Banc de cantine', 'un', 17.9, 32.1, z + s - 0.9, z + s + 0.9); }
+b.item('Self', 'un', 16.9, 35.3, -27.4, -24.6, -1, 6).item('Marchepied', 'un', 14.9, 16.8, -27.2, -24.8).item('Toboggan', 'un', -33.1, -14.9, 20, 26).item('Bac à sable', 'un', -9.8, 1.8, 16.4, 25.8).item('Arbre', 'un', 19, 30, 18, 27).item('Cubes à grimper', 'des', 9.7, 14.7, 22.7, 27.7).item('Panier de basket', 'un', 32, 34.6, 8.8, 13.2);
+
 export const ecole: MapDef = {
   id: 'ecole', name: 'École', tagline: 'Interdit de courir, conseillé de se cacher.',
   density: 1,
+  ...b.finish(),
   bounds: { x0: -36, x1: 36, y0: -1, y1: 40, z0: -28, z1: 30 },
   solids: [{ x0: -70, x1: 70, y0: -4, y1: 0, z0: -60, z1: 60 }, ...b.solids], visuals: b.visuals,
   floors: [

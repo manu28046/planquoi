@@ -4,7 +4,7 @@ import { box, cone, cyl, sph, torus, type Prim } from '../../../shared/prims.ts'
 import { COLORS } from '../../../shared/rules.ts';
 import { PROPS } from '../../../shared/props.ts';
 import type { Look, Role } from '../../../shared/protocol.ts';
-import { buildGeometry, toonMesh } from './build.ts';
+import { buildGeometry, inkWorld, toon, toonMesh } from './build.ts';
 
 const INK = '#2c3350', W = '#ffffff';
 const HAT_PARTS: Prim[][] = [
@@ -36,6 +36,8 @@ const GUN: Prim[] = [cyl(0, -0.1, 0.1, 0.2, 0.7, 0.2, '#4aa8ff', { rx: Math.PI /
 
 export interface Pose { speed: number; ground: boolean; vy: number; emote: number; emoteT: number; ko: boolean; pitch: number; t: number; dash: boolean }
 
+const seeThrough = toon.clone(); seeThrough.transparent = true; seeThrough.opacity = 0.3; seeThrough.depthWrite = false;
+
 export class Avatar {
   root = new THREE.Group(); form = ''; private key = '';
   private body = new THREE.Group(); private feet: THREE.Group[] = []; private gun: THREE.Group | null = null; private prop: THREE.Group | null = null; private spin: THREE.Group | null = null; private stars: THREE.Group | null = null;
@@ -47,7 +49,7 @@ export class Avatar {
     if (key === this.key) return false;
     const first = !this.key, changed = form !== this.form;
     this.key = key; this.form = form; this.body.clear(); this.feet = []; this.gun = this.prop = this.spin = this.stars = null;
-    if (PROPS[form]) { this.prop = toonMesh(propGeo(form)); this.body.add(this.prop); }
+    if (PROPS[form]) { this.prop = toonMesh(propGeo(form), PROPS[form].hit ? inkWorld : undefined); this.body.add(this.prop); }
     else {
       const c = COLORS[look.color];
       this.body.add(toonMesh(geo(`body:${look.color}:${look.face}`, () => bodyParts(c, look.face))));
@@ -60,6 +62,8 @@ export class Avatar {
     if (changed && !first) this.squash = 1;
     return changed && !first;
   }
+  /** Meuble géant vu de l'intérieur : on le rend translucide pour son propre joueur (les autres le voient normalement). */
+  fade(on: boolean) { const m = this.prop?.children[0] as THREE.Mesh | undefined; if (m) m.material = on ? seeThrough : toon; if (this.prop) this.prop.children[1].visible = !on; }
   hurt() { this.hurtT = 1; }
   recoil() { if (this.gun) this.gun.position.z = -0.1; }
 
@@ -69,7 +73,7 @@ export class Avatar {
     const moving = p.speed > 0.4;
     if (this.prop) {
       // Un objet immobile est rigoureusement immobile : sinon il se trahirait face au vrai décor.
-      if (moving && p.ground) { y = Math.abs(Math.sin(this.phase * 0.9)) * 0.16; rz = Math.sin(this.phase * 0.9) * 0.13; }
+      if (moving && p.ground) { y = Math.abs(Math.sin(this.phase * 0.9)) * 0.16; rz = Math.sin(this.phase * 0.9) * (PROPS[this.form]?.hit ? 0.03 : 0.13); }
       else if (!p.ground) rx = -0.15;
     } else {
       if (moving && p.ground) { y = Math.abs(Math.sin(this.phase)) * 0.1; rz = Math.sin(this.phase) * 0.1; rx = 0.1; } else if (p.ground) sy = 1 + Math.sin(p.t * 3 + this.phase) * 0.025;

@@ -68,6 +68,7 @@ export class Stage {
     }
   }
   highlight(i: number) { const d = i >= 0 ? this.world?.decor[i] : null; this.hl.visible = !!d; if (d) { this.hl.geometry = propGeo(d.type); this.hl.position.set(d.x, d.y, d.z); this.hl.rotation.y = d.yaw; } }
+  highlightItem(id: string) { const d = this.world!.map.items.find(q => q.id === id)!; this.hl.visible = true; this.hl.geometry = propGeo(id); this.hl.position.set(d.x, d.y, d.z); this.hl.rotation.y = 0; }
 
   /** Ambiance : événement en cours, position suivie par les ombres et la lampe torche. */
   ambience(dt: number, t: number, focus: THREE.Vector3, ev: string | null, tvOn: boolean) {

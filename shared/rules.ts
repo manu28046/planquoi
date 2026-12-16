@@ -12,7 +12,7 @@ export const HUNTER = { r: 0.42, h: 1.3, eye: 1.05 };
 export const SHOT = { cooldown: 0.38, damage: 22, range: 70, missCost: 7, hitRefund: 12 };
 export const KO_TIME = 7;
 
-export const TRANSFORM = { range: 4.5, cooldown: 4 };
+export const TRANSFORM = { range: 4.5, /** portée pour les meubles géants */ bigRange: 8, cooldown: 4 };
 export const ABILITIES = {
   decoy: { cd: 32, name: 'Leurre' },
   dash: { cd: 15, dur: 2.2, mult: 1.75, name: 'Prout-turbo' },

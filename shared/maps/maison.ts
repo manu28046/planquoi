@@ -3,7 +3,7 @@ import { box, cyl, sph, cone, torus } from '../prims.ts';
 import { Builder, SKY } from './builder.ts';
 import type { MapDef } from './types.ts';
 
-const b = new Builder();
+const b = new Builder('maison');
 const H = 12, CREAM = '#fff6e3', INK = '#2c3350', WOOD = '#c98249', DWOOD = '#9c5f35', LWOOD = '#e9b87a';
 const K = '#8fdcc4', S = '#ffcf7a', E = '#9cc9f7', P = '#f7a8b8', B = '#a9e3ea', OUT = '#f6e2c4';
 
@@ -135,9 +135,25 @@ const ROOM = ['clock', 'books', 'cushion', 'lamp', 'shoe', 'vase', 'teddy'];
 const BATH = ['duck', 'shampoo', 'paper', 'brush', 'sponge'];
 const GARDEN = ['flower', 'gnome', 'can', 'mushroom', 'pumpkin', 'ball'];
 
+// ───────── Meubles dans lesquels on peut se transformer ─────────
+b.item('Boîte à pain', 'une', -23.6, -20.4, -28.5, -25.5, 6.9, 8.8).item('Étagère', 'une', -37, -19, -30, -27, 9.5, 11).item('Plan de travail', 'un', -36.6, -17.9, -30, -21, -1, 7.3).item('Frigo', 'un', -18.1, -12.6, -30, -24)
+  .item('Livre de recettes', 'un', -32.5, -29.5, 0, 1.2, 3.3, 3.5).item('Livre de recettes', 'un', -24.5, -21.5, -11, -10, 3.3, 3.5).item('Table à manger', 'une', -34.1, -19.9, -9.1, -0.9)
+  .item('Chaise rouge', 'une', -33, -29, -0.8, 3).item('Chaise bleue', 'une', -25, -21, -0.8, 3).item('Chaise bleue', 'une', -33, -29, -13, -9.2).item('Chaise rouge', 'une', -25, -21, -13, -9.2)
+  .item('Marchepied', 'un', -35.5, -33.3, 0, 3).item('Marchepied', 'un', -20.7, -18.5, -12, -10).item('Poubelle', 'une', -39, -36, -15.5, -12.5).item('Cagettes', 'des', -39.6, -36, 0, 8)
+  .item('Mixeur', 'un', -15.5, -12.5, -9.5, -6.5, 4.9).item('Meuble à mixeur', 'un', -15.6, -12.4, -9.6, -4);
+b.item('Canapé', 'un', -11.6, -5.6, -10.9, 3.1, -1, 6).item('Pouf', 'un', -5.5, -3, -1, 2).item('Table basse', 'une', -0.6, 7.6, -6.6, -1.4).item('Magazines', 'des', 2, 5, -1.3, 1).item('Télé', 'une', 15.9, 17, -10.2, -3, 3.1).item('Radio', 'une', 14.5, 16.5, -3, -1, 3.1)
+  .item('Meuble télé', 'un', 14.5, 17.6, -11, -1, -1, 3).item('Console', 'une', 12.4, 14.4, -4.3, -1.7).item('Bibliothèque', 'une', -9.7, -1.5, -14, -11.2).item('Escabeau', 'un', -1, 5.6, -13.8, -11).item('Lampadaire', 'un', 12, 16.8, 5, 9).item('Meuble à chaussures', 'un', -11.5, -7.5, 6.5, 9.5);
+b.item('Lit voiture', 'un', -11.6, 1.6, -29.5, -24, -1, 6).item('Coffre à jouets', 'un', 1.8, 5, -29, -25.8).item('Bureau', 'un', 8, 17.2, -29.6, -25.6).item('Chaise verte', 'une', 10.7, 14.5, -25, -20.9).item('Gros cube', 'un', 14.7, 17.1, -23.8, -21.4).item('Pile de cubes', 'une', -10.8, -8.4, -18.2, -15.2).item('Gros cube', 'un', -8.3, -6, -17.4, -15).item('Trampoline', 'un', -2, 3, -22, -17).item('Château de sable', 'un', 13, 17, -16.6, -14.8);
+b.item('Grand lit', 'un', 24, 36, -29.8, -20).item('Table de chevet', 'une', 20.4, 23.6, -29.5, -26.4).item('Table de chevet', 'une', 36.4, 39.6, -29.5, -26.4).item('Pouf', 'un', 20.2, 23, -26.3, -23.5).item('Tabouret', 'un', 36.3, 38.9, -25.9, -23.3).item('Armoire', 'une', 35, 39.6, -18.4, -9.6).item('Commode', 'une', 19, 26, -13.1, -8.4);
+b.item('Baignoire', 'une', 26.9, 39.3, 4, 9.6).item('Marchepied', 'un', 24.6, 26.8, 5, 8.2).item('Lavabo', 'un', 36.2, 39.7, -7.2, 0.4).item('Caisse à linge', 'une', 33.7, 36, -2.7, -0.1).item('Caisse à linge', 'une', 34, 36.1, -5, -2.75).item('Caisse à linge', 'une', 34, 36.1, -7.2, -5.1).item('Toilettes', 'des', 18.8, 22.4, 5, 9.8).item('Tabouret', 'un', 22.7, 24.5, 6.5, 8.3).item('Lave-linge', 'un', 20, 24.8, -7.7, -3.8).item('Panier à linge', 'un', 25, 27, -7.3, -5);
+b.item('Arbre', 'un', -38, -26, 20, 32).item('Souche', 'une', -25.9, -23.3, 21.2, 23.7).item('Souche', 'une', -25.9, -23.3, 23.8, 26.2).item('Souche', 'une', -25.9, -23.3, 26.4, 28.9).item('Table de pique-nique', 'une', 16, 26, 18.6, 27.5).item('Glacière', 'une', 14, 15.9, 18.6, 20.6).item('Piscine gonflable', 'une', -4, 8, 21.8, 32.2)
+  .item('Niche', 'une', 30.2, 38.2, 28.2, 34.2).item('Caisse en bois', 'une', 28.2, 30.1, 29.8, 32.2).item('Caisse en bois', 'une', 28.2, 30.1, 32.3, 34.5).item('Barbecue', 'un', 31.5, 36.5, 14.5, 19.5).item('Potager', 'un', -20.1, -7.9, 29.3, 31.5).item('Potager', 'un', -20.1, -7.9, 32.5, 34.7);
+for (const [x, z, w, d] of [[-16, 16, 8, 1.4], [-20.6, 19, 1.4, 7], [-13, 20.5, 8, 1.4], [-9, 24, 1.4, 5], [-16, 25, 6, 1.4]]) b.item('Haie', 'une', x - w / 2, x + w / 2, z - d / 2, z + d / 2, -1, 4);
+
 export const maison: MapDef = {
   id: 'maison', name: 'Maison Géante', tagline: 'Tu mesures 12 cm. Bonne chance avec les chaises.',
   density: 0.58,
+  ...b.finish(),
   bounds: { x0: -40, x1: 40, y0: -1, y1: 40, z0: -30, z1: 36.3 },
   solids: [{ x0: -60, x1: 60, y0: -4, y1: 0, z0: -50, z1: 60 }, ...b.solids],
   visuals: b.visuals,

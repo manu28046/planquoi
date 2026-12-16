@@ -3,7 +3,7 @@ import { box, cyl, sph } from '../prims.ts';
 import { Builder } from './builder.ts';
 import type { MapDef, Zone } from './types.ts';
 
-const b = new Builder(), H = 12, INK = '#2c3350', CREAM = '#fff6e3', W = '#f7fafc', A = '#bfe8c9', OUT = '#7fc99a', R = '#e7c9a0', S = '#8794ad';
+const b = new Builder('supermarche'), H = 12, INK = '#2c3350', CREAM = '#fff6e3', W = '#f7fafc', A = '#bfe8c9', OUT = '#7fc99a', R = '#e7c9a0', S = '#8794ad';
 b.wall('x', -26, -34.4, 34.4, H, OUT, A).wall('x', 26, -34.4, 34.4, H, A, OUT).wall('z', -34, -26, 26, H, OUT, A).wall('z', 34, -26, 26, H, R, OUT);
 b.wall('z', 21, -26, 26, H, A, R, [{ at: -15, w: 6, h: 8 }, { at: 13, w: 6, h: 8 }]);
 
@@ -42,9 +42,18 @@ b.crates(31.6, -8, 1).block(31.6, 0, -3, 4.2, 6.4, 5.4, '#d9a566').block(25, 0, 
 b.draw(box(31.6, 1, -0.25, 1, 0.9, 0.1, INK), box(30.8, 1, -20.45, 1.2, 1, 0.1, INK), box(33.5, 6, 8, 0.2, 4, 8, '#ff8a3c', { r: 0.2 }));
 b.draw(box(-5, 6, 25.5, 16, 4.5, 0.2, '#ff5a3c', { r: 0.5 }), box(-5, 6.6, 25.45, 14.6, 3.2, 0.3, CREAM, { r: 0.4 }), ...[-9.5, -5, -0.5].map((x, i) => sph(x, 7, 25.2, 2.4, 2.4, 0.3, ['#ff5a3c', '#ffc531', '#6cc36a'][i])));
 
+// ───────── Meubles dans lesquels on peut se transformer ─────────
+[-13, -4, 5, 14].forEach((x, i) => { const e = i % 2 ? -1 : 1; b.item('Rayon', 'un', x - 2.7, x + 2.7, -10.2, 4.2).item('Pile de cartons', 'une', x - 2.3, x + 2.3, -3 + e * 9.2 - 2, -3 + e * 9.2 + 2); });
+for (const z of [-11, -1]) b.item('Étal de fruits', 'un', -31.6, -23.4, z - 3.1, z + 3.1).item('Cageot', 'un', -23.3, -21.5, z - 1, z + 1);
+b.item('Frigo géant', 'un', -20.6, 14.6, -25.9, -22).item('Comptoir du boulanger', 'un', -32.8, -23.2, -23.3, -19.8).item('Caisse en bois', 'une', -23.1, -21.5, -21.2, -18.8);
+for (const x of [-15, -5, 5, 15]) b.item('Caisse enregistreuse', 'une', x - 1.9, x + 1.9, 11, 19.3).item('Marchepied', 'un', x - 3.5, x - 1.95, 11, 13.6);
+for (const [x, z] of [[-27, 12], [-27, 18], [0, 21.8]]) b.item('Caddie', 'un', x - 2.7, x + 3.1, z - 1.9, z + 1.9);
+b.item('Pile de cartons', 'une', 29.3, 33.9, -10.3, -5.8).item('Énorme carton', 'un', 29.3, 33.9, -5.7, 0).item('Grand carton', 'un', 22.4, 27.6, -25.2, -20).item('Énorme carton', 'un', 27.9, 33.8, -25.6, -20.3).item('Énorme carton', 'un', 28.5, 33.6, 18.4, 24.8).item('Carton plat', 'un', 26.2, 28.4, 21, 24.2).item('Palette', 'une', 23, 28, -1.2, 4.2);
+
 export const supermarche: MapDef = {
   id: 'supermarche', name: 'Supermarché', tagline: 'Un Bidule acheté, un Bidule offert.',
   density: 0.7,
+  ...b.finish(),
   bounds: { x0: -34, x1: 34, y0: -1, y1: 40, z0: -26, z1: 26 },
   solids: [{ x0: -60, x1: 60, y0: -4, y1: 0, z0: -50, z1: 50 }, ...b.solids], visuals: b.visuals,
   floors: [

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { buildWorld, rng } from '../shared/world.ts';
 import { MAPS } from '../shared/maps/index.ts';
 import { PROPS } from '../shared/props.ts';
-import { fits, stepBody, unstick, type Body } from '../shared/physics.ts';
+import { fits, hits, rayForm, stepBody, unstick, type Body } from '../shared/physics.ts';
 import { BLOB, GRAVITY, JUMP_V } from '../shared/rules.ts';
 
 for (const map of MAPS) {
@@ -74,7 +74,7 @@ function wander(map: (typeof MAPS)[number], seed: number, steps: number, gravity
     const q = map.bounds, at = `graine ${seed} pas ${i} : ${[px, py, pz].map(v => v.toFixed(3))} -> ${[b.x, b.y, b.z].map(v => v.toFixed(3))}`;
     if (b.x < q.x0 || b.x > q.x1 || b.z < q.z0 || b.z > q.z1 || b.y < -0.1) return 'hors carte, ' + at;
     if (Math.hypot(b.x - px, b.z - pz) > 0.6 || Math.abs(b.y - py) > 0.8) return 'téléportation, ' + at;
-    if (b.ground && b.y >= 11.9 && b.y <= 12.1) return 'debout sur un mur, ' + at;
+    if (b.ground && b.y >= 11.9 && b.y <= 12.1 && map.solids.some((m, k) => map.itemOf[k] < 0 && m.y1 > 11.8 && m.y0 > -1 && hits(m, b.x, b.y - 0.2, b.z, b.r, 0.1))) return 'debout sur un mur, ' + at;
   }
   return null;
 }
@@ -82,4 +82,18 @@ for (const map of MAPS) test(`${map.id} : impossible de sortir de la carte ou de
   const bad: string[] = [];
   for (let s = 0; s < 60; s++) { const r = wander(map, s, 9000, s % 3 ? GRAVITY : GRAVITY * 0.32); if (r) bad.push(r); }
   assert.deepEqual(bad, []);
+});
+
+for (const map of MAPS) test(`${map.id} : on peut devenir tous les meubles`, () => {
+  assert.equal(map.itemOf.length, map.solids.length);
+  const un = map.items.filter(i => i.name === 'Bloc').map(i => `${i.x.toFixed(1)},${i.y.toFixed(1)},${i.z.toFixed(1)}`); assert.deepEqual(un, [], 'meubles sans nom');
+  for (const it of map.items) { const p = PROPS[it.id]; assert.ok(p.parts.length && p.hit!.length && p.r <= 2.1 && p.h <= 7 && p.vh! < 40, it.name); }
+  // seuls le sol, les murs et les clôtures n'appartiennent à aucun meuble : tous montent à 12 ou plus, sont au-dessus d'une porte, ou sous le sol
+  const lost = map.solids.filter((b, i) => map.itemOf[i] < 0 && b.y1 > 0 && b.y1 < 7); assert.deepEqual(lost, []);
+});
+
+test('tir sur un meuble : les boîtes tournent avec lui et on tire entre les pieds d’une table', () => {
+  const t = Object.values(PROPS).find(p => p.name === 'Table à manger')!;
+  assert.ok(rayForm(t, 0, 0, 0, 0, 0, 6, 20, 0, 0, -1) < 20); assert.equal(rayForm(t, 0, 0, 0, 0, 0, 2, 20, 0, 0, -1), Infinity);
+  const a = rayForm(t, 0, 0, 0, 0, 0, 6, 20, 0, 0, -1), b = rayForm(t, 0, 0, 0, Math.PI / 2, 0, 6, 20, 0, 0, -1); assert.ok(Math.abs(a - 16) < 0.01 && Math.abs(b - 13) < 0.01, `${a} ${b}`);
 });

@@ -4,12 +4,12 @@ import * as R from '../../shared/rules.ts';
 import { eventById, modeById } from '../../shared/modes.ts';
 import { mapById } from '../../shared/maps/index.ts';
 import { PROPS } from '../../shared/props.ts';
-import { boxAt, fits, rayBox, stepBody, unstick, type Body } from '../../shared/physics.ts';
+import { fits, rayBox, rayForm, stepBody, unstick, type Body } from '../../shared/physics.ts';
 import { buildWorld, castWorld, type World } from '../../shared/world.ts';
 import type { Fx, PlayerView, RoomView, Snap } from '../../shared/protocol.ts';
 import { Stage } from './gfx/stage.ts';
 import { Avatar, propGeo, type Pose } from './gfx/avatar.ts';
-import { toonMesh } from './gfx/build.ts';
+import { inkWorld, toonMesh } from './gfx/build.ts';
 import { keys } from './input.ts';
 import { listen, sfx } from './audio.ts';
 import { profile } from './profile.ts';
@@ -18,12 +18,13 @@ import type { Net } from './net.ts';
 const DELAY = 110, FIX = 1 / 60; // on affiche les autres 110 ms dans le passé pour un mouvement toujours fluide
 interface Ent { av: Avatar; buf: number[][]; pose: Pose; x: number; y: number; z: number; yaw: number; pitch: number; label: THREE.Sprite | null; labelKey: string; seen: number; /** secondes de silhouette visible à travers les murs */ reveal: number; ghost: THREE.Mesh | null; dust: number }
 export interface Ping { x: number; z: number; c: string; t: number; max: number; id?: number }
-export interface Target { kind: 'decor' | 'use'; index: number; name: string }
+export interface Target { kind: 'decor' | 'use'; index: number | string; name: string }
+const s0 = (v: RoomView, id: number) => v.players.find(p => p.id === id)?.form ?? '';
 export interface GameHooks { hint(text: string, kind: 'good' | 'bad' | 'info'): void; hit(): void; hurtMe(): void }
 
 export class Game {
-  stage: Stage; st: RoomView | null = null; target: Target | null = null; locked = false; spectId = 0; alpha = 1;
-  private ents = new Map<number, Ent>(); private decoys = new Map<number, THREE.Group>(); private world: World; private worldKey = ''; private decoyBoxes: ReturnType<typeof boxAt>[] = [];
+  stage: Stage; st: RoomView | null = null; target: Target | null = null; useTarget: Target | null = null; locked = false; spectId = 0; alpha = 1;
+  private ents = new Map<number, Ent>(); private decoys = new Map<number, THREE.Group>(); private world: World; private worldKey = '';
   private b: Body = { x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, r: 0.42, h: 1.15, ground: true }; private prev = { x: 0, y: 0, z: 0 };
   private yaw = 0; private pitch = -0.15; private model = 0; private corr = -1; private srv = { x: 0, y: 0, z: 0 }; private acc = 0; private sendT = 0; private lastShot = 0; private stepT = 0; private coyote = 0; private jumpBuf = 0;
   private camD = 4; private shake = 0; private t = 0; private last = performance.now(); private form = ''; private role = ''; private menuPlayers: PlayerView[] = []; private dashT = 0;
@@ -46,14 +47,15 @@ export class Game {
       for (const e of this.ents.values()) this.drop(e); this.ents.clear(); this.pings = []; this.form = ''; this.role = ''; this.target = null; this.stage.highlight(-1);
     }
     for (const [id, g] of this.decoys) if (!v.decoys.some(d => d.id === id)) { this.stage.scene.remove(g); this.decoys.delete(id); }
-    for (const d of v.decoys) if (!this.decoys.has(d.id)) { const g = toonMesh(propGeo(d.type)); g.position.set(d.x, d.y, d.z); g.rotation.y = d.yaw; this.stage.scene.add(g); this.decoys.set(d.id, g); }
-    this.decoyBoxes = v.decoys.map(d => boxAt(d.x, d.y, d.z, PROPS[d.type].r, PROPS[d.type].h));
+    for (const d of v.decoys) if (!this.decoys.has(d.id)) { const g = toonMesh(propGeo(d.type), PROPS[d.type].hit ? inkWorld : undefined); g.position.set(d.x, d.y, d.z); g.rotation.y = d.yaw; this.stage.scene.add(g); this.decoys.set(d.id, g); }
     const m = this.me;
     if (m && this.playing && (m.form !== this.form || m.role !== this.role)) {
       if (m.role !== this.role && m.role === 'hunter') this.pitch = -0.1;
+      if (this.big(m.form) && !this.big(this.form)) this.model = 0; // un meuble garde l'orientation des vrais
       this.form = m.form; this.role = m.role; this.resize();
     }
   }
+  private big(f = this.form) { return !!PROPS[f]?.hit; }
   private resize() {
     const d = PROPS[this.form], s = this.role === 'hunter' ? eventById(this.st?.event?.id)?.hunterScale ?? 1 : 1, b = this.b;
     const r = this.role === 'hunter' ? R.HUNTER.r * s : d?.r ?? R.BLOB.r, h = this.role === 'hunter' ? R.HUNTER.h * s : d?.h ?? R.BLOB.h;
@@ -117,33 +119,42 @@ export class Game {
 
   // ───────── Actions ─────────
   look(dx: number, dy: number) { const k = 0.0023 * profile.opt.sens; this.yaw -= dx * k; this.pitch = Math.max(-1.35, Math.min(1.2, this.pitch - dy * k)); }
-  wheel(d: number) { if (this.me?.role === 'prop' && this.me.alive) this.model += d * (Math.PI / 12); }
+  wheel(d: number) { if (this.me?.role === 'prop' && this.me.alive) this.model += d * (this.big() ? Math.PI / 2 : Math.PI / 12); }
   fire() {
     const m = this.me; if (!this.playing || !m) return;
     if (!m.alive) { const l = this.watchable(), i = l.findIndex(p => p.id === this.spectId); this.spectId = l[(i + 1) % Math.max(1, l.length)]?.id ?? 0; return; }
-    if (m.role === 'prop') { if (this.target) this.use(); return; }
+    if (m.role === 'prop') { if (this.target) this.net().send('transform', this.target.index); return; }
     const now = performance.now(); if (this.frozen || this.st!.phase !== 'hunt' || now - this.lastShot < R.SHOT.cooldown * 1000) return; this.lastShot = now;
     const p = this.aimPoint(), s = eventById(this.st!.event?.id)?.hunterScale ?? 1;
     this.sendMove(); this.net().send('shoot', [p.x - this.b.x, p.y - (this.b.y + R.HUNTER.eye * s), p.z - this.b.z, this.net().now() - DELAY]); this.shake = Math.max(this.shake, 0.12);
   }
-  use() { if (!this.target) return; this.net().send(this.target.kind === 'decor' ? 'transform' : 'interact', this.target.index); }
+  /** E : utiliser (télé, radio...) si on en vise un, sinon se transformer. Le clic se transforme toujours. */
+  use() { if (this.useTarget) this.net().send('interact', this.useTarget.index); else if (this.target) this.net().send('transform', this.target.index); }
   private watchable() { return this.st!.players.filter(p => p.alive && this.ents.has(p.id)); }
   private camRay() { const c = this.stage.camera, d = new THREE.Vector3(); c.getWorldDirection(d); return { o: c.position, d }; }
   /** Le viseur part de la caméra, mais le tir part des yeux : on vise le point exact sous le réticule. */
   private aimPoint() {
     const { o, d } = this.camRay(), skip = o.distanceTo(new THREE.Vector3(this.b.x, this.b.y + 1, this.b.z)) * 0.85, a = o.clone().addScaledVector(d, skip);
     let t = castWorld(this.world, a.x, a.y, a.z, d.x, d.y, d.z, 60).t;
-    for (const p of this.st!.players) { const e = this.ents.get(p.id); if (!e || p.role !== 'prop' || !p.alive) continue; const q = PROPS[p.form] ?? R.BLOB; t = Math.min(t, rayBox(boxAt(e.x, e.y, e.z, q.r, q.h), a.x, a.y, a.z, d.x, d.y, d.z)); }
-    for (const q of this.decoyBoxes) t = Math.min(t, rayBox(q, a.x, a.y, a.z, d.x, d.y, d.z));
+    for (const p of this.st!.players) { const e = this.ents.get(p.id); if (!e || p.role !== 'prop' || !p.alive) continue; const q = PROPS[p.form] ?? R.BLOB; t = Math.min(t, rayForm(q, e.x, e.y, e.z, e.yaw, a.x, a.y, a.z, d.x, d.y, d.z)); }
+    for (const q of this.st!.decoys) t = Math.min(t, rayForm(PROPS[q.type], q.x, q.y, q.z, q.yaw, a.x, a.y, a.z, d.x, d.y, d.z));
     return a.addScaledVector(d, Math.max(t + 0.02, 0.5));
   }
   private findTarget() {
-    const m = this.me; this.target = null; if (!m?.alive || !this.playing || this.frozen || this.st!.phase === 'end') return this.stage.highlight(-1);
-    const { o, d } = this.camRay(), b = this.b; let best = 0.36, hl = -1;
-    const test = (x: number, y: number, z: number, size: number, reach: number) => { if (Math.hypot(x - b.x, y - b.y - b.h / 2, z - b.z) > reach) return 9; const v = new THREE.Vector3(x - o.x, y - o.y, z - o.z), L = v.length(); return Math.max(0, Math.acos(Math.min(1, v.dot(d) / L)) - Math.atan(size / L)); };
-    if (m.role === 'prop' && !modeById(this.st!.settings.mode).roulette) this.world.decor.forEach((q, i) => { if (q.type === m.form) return; const p = PROPS[q.type], a = test(q.x, q.y + p.h / 2, q.z, p.r * 0.8, R.TRANSFORM.range + p.r) + 0.001 * Math.hypot(q.x - b.x, q.z - b.z); if (a < best) { best = a; hl = i; this.target = { kind: 'decor', index: i, name: p.name }; } });
-    this.world.map.interacts.forEach((q, i) => { const a = test(q.x, q.y, q.z, 0.5, 5); if (a < Math.min(best, 0.2)) { best = a; hl = -1; this.target = { kind: 'use', index: i, name: q.name }; } });
-    this.stage.highlight(hl);
+    const m = this.me, S = this.stage; this.target = this.useTarget = null; if (!m?.alive || !this.playing || this.frozen || this.st!.phase === 'end') return S.highlight(-1);
+    const { o, d } = this.camRay(), b = this.b, mode = modeById(this.st!.settings.mode);
+    const test = (x: number, y: number, z: number, size: number, reach: number) => { if (Math.hypot(x - b.x, y - b.y - Math.min(b.h, 2) / 2, z - b.z) > reach) return 9; const v = new THREE.Vector3(x - o.x, y - o.y, z - o.z), L = v.length(); return Math.max(0, Math.acos(Math.min(1, v.dot(d) / L)) - Math.atan(size / L)); };
+    let ub = 0.12; this.world.map.interacts.forEach((q, i) => { const a = test(q.x, q.y, q.z, 0.5, 5); if (a < ub) { ub = a; this.useTarget = { kind: 'use', index: i, name: q.name }; } });
+    if (m.role !== 'prop' || mode.roulette) return S.highlight(-1);
+    let best = 0.36, di = -1;
+    this.world.decor.forEach((q, i) => { if (q.type === m.form) return; const p = PROPS[q.type], a = test(q.x, q.y + p.h / 2, q.z, p.r * 0.8, R.TRANSFORM.range + p.r + (this.big() ? b.r : 0)) + 0.001 * Math.hypot(q.x - b.x, q.z - b.z); if (a < best) { best = a; di = i; } });
+    // petit objet sous le viseur, sinon meuble visé, sinon petit objet le plus proche du viseur
+    if (best > 0.03 && !mode.kinds) {
+      const skip = o.distanceTo(new THREE.Vector3(b.x, b.y + 1, b.z)) * 0.8, a = o.clone().addScaledVector(d, skip), hit = castWorld(this.world, a.x, a.y, a.z, d.x, d.y, d.z, 12), it = hit.kind === 'solid' ? this.world.map.items[this.world.map.itemOf[hit.index]] : undefined;
+      if (it && it.id !== m.form) { const p = a.addScaledVector(d, hit.t); if (Math.hypot(p.x - b.x, p.y - b.y - Math.min(b.h, 2) / 2, p.z - b.z) < R.TRANSFORM.bigRange + b.r) { this.target = { kind: 'decor', index: it.id, name: it.name }; return S.highlightItem(it.id); } }
+    }
+    if (di >= 0) this.target = { kind: 'decor', index: di, name: PROPS[this.world.decor[di].type].name };
+    S.highlight(di);
   }
 
   // ───────── Boucle ─────────
@@ -151,7 +162,7 @@ export class Game {
     const s = this.st!, m = this.me!, b = this.b, ev = eventById(s.event?.id), now = this.net().now();
     const act = this.locked && !this.frozen && s.phase !== 'end'; let ix = 0, iz = 0;
     if (act) { ix = +(keys.has('KeyD') || keys.has('ArrowRight')) - +(keys.has('KeyA') || keys.has('ArrowLeft')); iz = +(keys.has('KeyS') || keys.has('ArrowDown')) - +(keys.has('KeyW') || keys.has('ArrowUp')); }
-    const L = Math.hypot(ix, iz) || 1, sp = m.role === 'hunter' ? R.SPEED.hunter * (ev?.hunterSpeed ?? 1) : R.SPEED.prop * (ev?.propSpeed ?? 1) * (now < s.me.dashUntil ? R.ABILITIES.dash.mult : 1);
+    const L = Math.hypot(ix, iz) || 1, sp = m.role === 'hunter' ? R.SPEED.hunter * (ev?.hunterSpeed ?? 1) : R.SPEED.prop * (ev?.propSpeed ?? 1) * (now < s.me.dashUntil ? R.ABILITIES.dash.mult : 1) * (this.big() ? 0.8 : 1);
     const sn = Math.sin(this.yaw), cs = Math.cos(this.yaw), tx = ((ix * cs + iz * sn) / L) * sp, tz = ((-ix * sn + iz * cs) / L) * sp, k = Math.min(1, dt * (b.ground ? 14 : 5));
     b.vx += (tx - b.vx) * k; b.vz += (tz - b.vz) * k; if (Math.abs(b.vx) + Math.abs(b.vz) < 0.05) b.vx = b.vz = 0;
     this.coyote = b.ground ? 0.1 : this.coyote - dt; this.jumpBuf = act && keys.has('Space') ? 0.1 : this.jumpBuf - dt;
@@ -160,7 +171,7 @@ export class Game {
     stepBody(b, this.world.boxes, dt, R.GRAVITY * (ev?.gravity ?? 1));
     if (b.bounced) sfx.boing(); else if (!g0 && b.ground) sfx.step();
     if (m.role === 'hunter') this.model = this.yaw + Math.PI;
-    else if (ix || iz) { let d = Math.atan2(b.vx, b.vz) - this.model; d = Math.atan2(Math.sin(d), Math.cos(d)); this.model += d * Math.min(1, dt * 12); }
+    else if ((ix || iz) && !this.big()) { let d = Math.atan2(b.vx, b.vz) - this.model; d = Math.atan2(Math.sin(d), Math.cos(d)); this.model += d * Math.min(1, dt * 12); }
     const v = Math.hypot(b.vx, b.vz); if (b.ground && v > 1 && (this.stepT += dt * v) > 2.6) { this.stepT = 0; sfx.step(); }
     if (now < s.me.dashUntil && (this.dashT += dt) > 0.04) { this.dashT = 0; this.stage.fx.trail(b.x, b.y, b.z); }
   }
@@ -198,15 +209,15 @@ export class Game {
   private show(e: Ent, p: PlayerView, dt: number) {
     const s = this.st!, m = this.me, r = e.av.root; e.av.set(p.look, p.role, p.form); r.visible = p.alive && !(p.id === s.you && this.camD < 0.8);
     r.position.set(e.x, e.y, e.z); r.rotation.y = e.yaw; r.scale.setScalar(p.role === 'hunter' ? eventById(s.event?.id)?.hunterScale ?? 1 : 1);
-    if (s.event?.id === 'bounce' && PROPS[p.form]) r.position.y += Math.abs(Math.sin(this.t * 7 + p.id)) * 0.9; // camouflés parmi les vrais objets qui sautillent
+    if (s.event?.id === 'bounce' && PROPS[p.form] && !this.big(p.form)) r.position.y += Math.abs(Math.sin(this.t * 7 + p.id)) * 0.9; // camouflés parmi les vrais objets qui sautillent
     e.pose.t = this.t; e.pose.ko = p.ko; e.pose.pitch = e.pitch; e.pose.emoteT = Math.max(0, e.pose.emoteT - dt); e.av.animate(dt, e.pose);
     // un objet qui se promène soulève de la poussière : un indice visible de loin
     if (PROPS[p.form] && p.alive && e.pose.speed > 0.8 && (e.dust += dt) > 0.4) { e.dust = 0; this.stage.fx.poof(e.x, e.y - 0.3, e.z, '#e9dcc3', 3, 0.3); }
     e.reveal = Math.max(0, e.reveal - dt); const gh = e.reveal > 0 && p.alive;
     if (gh && !e.ghost) { e.ghost = new THREE.Mesh(propGeo('ball'), new THREE.MeshBasicMaterial({ color: '#ff3d1f', transparent: true, depthTest: false, depthWrite: false })); e.ghost.renderOrder = 5; this.stage.scene.add(e.ghost); }
-    if (e.ghost) { e.ghost.visible = gh; if (gh) { e.ghost.geometry = propGeo(PROPS[p.form] ? p.form : 'ball'); e.ghost.position.copy(r.position); e.ghost.rotation.y = e.yaw; e.ghost.scale.setScalar(1.06); (e.ghost.material as THREE.MeshBasicMaterial).opacity = 0.45 + Math.sin(this.t * 14) * 0.2; } }
+    if (e.ghost) { e.ghost.visible = gh; if (gh) { e.ghost.geometry = propGeo(PROPS[p.form] ? p.form : 'ball'); e.ghost.position.copy(r.position); e.ghost.rotation.y = e.yaw; e.ghost.scale.setScalar(this.big(p.form) ? 1.01 : 1.06); (e.ghost.material as THREE.MeshBasicMaterial).opacity = 0.45 + Math.sin(this.t * 14) * 0.2; } }
     const friend = !m || m.role === 'prop' || !m.alive || s.phase === 'end', named = p.alive && p.id !== s.you && (p.role === 'hunter' || friend); this.label(e, named ? p.name : '', p.role === 'hunter' ? '#ffb29f' : '#b8f5df', p.role !== 'hunter');
-    if (e.label) e.label.position.set(e.x, e.y + (PROPS[p.form]?.h ?? 1.35) + 0.65, e.z);
+    if (e.label) e.label.position.set(e.x, e.y + (PROPS[p.form]?.vh ?? PROPS[p.form]?.h ?? 1.35) + 0.65, e.z);
   }
   private label(e: Ent, name: string, c: string, through: boolean) {
     const key = name + c; if (key === e.labelKey) return; e.labelKey = key; if (e.label) { this.stage.scene.remove(e.label); e.label.material.map?.dispose(); e.label.material.dispose(); e.label = null; } if (!name) return;
@@ -217,11 +228,12 @@ export class Game {
     const cam = this.stage.camera, m = this.me!; let o = P, h = this.b.h, hunter = m.role === 'hunter';
     if (!m.alive) { const l = this.watchable(); if (!l.some(p => p.id === this.spectId)) this.spectId = l[0]?.id ?? 0; const e = this.ents.get(this.spectId); hunter = false; h = 1.3; if (e) o = e; else { const q = this.world.map.hunterSpawn; o = { x: q[0], y: q[1] + 2, z: q[2] }; } }
     const sn = Math.sin(this.yaw), cs = Math.cos(this.yaw), cp = Math.cos(this.pitch), sp = Math.sin(this.pitch), d = { x: -sn * cp, y: sp, z: -cs * cp };
-    const sc = hunter ? h / R.HUNTER.h : 1, want = (hunter ? 3.1 : 3.4 + h * 0.9) * sc, side = hunter ? 0.62 * sc : 0; let ty = o.y + (hunter ? 1.25 * sc : h + 0.5), tx = o.x, tz = o.z;
+    const sc = hunter ? h / R.HUNTER.h : 1, D = PROPS[m.alive ? this.form : s0(this.st!, this.spectId)], giant = !hunter && !!D?.hit, want = giant ? Math.min(15, 5 + Math.max(D.vh!, D.vw!) * 0.95) : (hunter ? 3.1 : 3.4 + h * 0.9) * sc, side = hunter ? 0.62 * sc : 0; let ty = o.y + (hunter ? 1.25 * sc : giant ? Math.min(D.vh! * 0.6 + 1.2, 6) : h + 0.5), tx = o.x, tz = o.z;
     const cast = (x: number, y: number, z: number, dx: number, dy: number, dz: number, max: number) => { let t = max; for (const q of this.world.map.solids) t = Math.min(t, rayBox(q, x, y, z, dx, dy, dz)); return t; };
     const up = cast(o.x, o.y + h * 0.5, o.z, 0, 1, 0, 4); ty = Math.min(ty, o.y + h * 0.5 + up - 0.2);
     if (side) { const s = Math.max(0, cast(tx, ty, tz, cs, 0, -sn, side + 0.25) - 0.25); tx += cs * s; tz -= sn * s; }
     const free = Math.max(0.3, cast(tx, ty, tz, -d.x, -d.y, -d.z, want + 0.3) - 0.3); this.camD += (free - this.camD) * (free < this.camD ? 1 : Math.min(1, dt * 6));
+    if (giant && m.alive) this.ents.get(m.id)?.av.fade(this.camD < Math.max(D.vh!, D.vw!) * 0.75 + 1.5);
     this.shake = Math.max(0, this.shake - dt * 2); const j = this.shake * 0.12; cam.position.set(tx - d.x * this.camD + (Math.random() - 0.5) * j, ty - d.y * this.camD + (Math.random() - 0.5) * j, tz - d.z * this.camD + (Math.random() - 0.5) * j); cam.lookAt(cam.position.x + d.x, cam.position.y + d.y, cam.position.z + d.z);
   }
   /** Accueil et salon : les personnages posent sur la table basse du salon. */

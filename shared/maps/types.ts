@@ -7,7 +7,11 @@ export interface Floor { x0: number; z0: number; x1: number; z1: number; y: numb
 export interface Zone { name: string; x0: number; z0: number; x1: number; z1: number; /** hauteur de la surface */ y: number; n: number; types: string[]; maxH?: number }
 export interface Interact { name: string; kind: 'tv' | 'radio' | 'flush' | 'blender'; x: number; y: number; z: number }
 
+/** Meuble en lequel on peut se transformer : `id` est aussi sa clé dans PROPS. */
+export interface Item { id: string; name: string; x: number; y: number; z: number; box: Box }
+
 export interface MapDef {
+  items: Item[]; /** pour chaque bloc solide, le meuble auquel il appartient (-1 : mur, sol) */ itemOf: number[];
   id: string; name: string; tagline: string;
   /** part des emplacements occupés à chaque manche : plus bas = moins d'objets */ density: number;
   bounds: Box;

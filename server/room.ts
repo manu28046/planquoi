@@ -5,7 +5,7 @@ import * as R from '../shared/rules.ts';
 import { EVENTS, eventById, modeById, MODES, type ModeDef } from '../shared/modes.ts';
 import { MAPS, mapById } from '../shared/maps/index.ts';
 import { PROPS } from '../shared/props.ts';
-import { boxAt, fits, hits, rayBox, unstick, type Box } from '../shared/physics.ts';
+import { fits, hits, rayForm, unstick } from '../shared/physics.ts';
 import { buildWorld, castWorld, type World } from '../shared/world.ts';
 import type { Fx, Look, Phase, Results, Role, RoomView, Settings, SnapRow } from '../shared/protocol.ts';
 import { awards, emptyStats, foundText, type Stats } from './jokes.ts';
@@ -20,7 +20,7 @@ interface Player {
   groundY: number; budget: number; lastMove: number; corr: number; // anti-triche déplacement
   cds: Record<string, number>; koUntil: number; dashUntil: number; nextSqueak: number; reviveAt: number; foundAt: number; st: Stats; lastChat: number; lastEmote: number; agent: boolean; spare: boolean; nextForm: number;
 }
-interface Decoy { id: number; owner: number; type: string; x: number; y: number; z: number; yaw: number; box: Box }
+interface Decoy { id: number; owner: number; type: string; x: number; y: number; z: number; yaw: number }
 
 const num = (v: unknown) => typeof v === 'number' && Number.isFinite(v);
 const r3 = (v: number) => Math.round(v * 1000) / 1000;
@@ -294,10 +294,14 @@ export class Room {
   private ready(p: Player, key: string, cd: number, now: number) { if ((p.cds[key] ?? 0) > now + 60) return false; p.cds[key] = now + cd * 1000; this.dirty = true; return true; }
 
   private transform(p: Player, i: any, now: number) {
-    const d = this.world.decor[i as number];
+    const it = typeof i === 'string' ? this.world.map.items.find(q => q.id === i) : undefined, d = it ? { type: it.id, x: it.x, y: it.y, z: it.z } : this.world.decor[i as number];
     if (p.role !== 'prop' || !p.alive || !d || d.type === p.form || this.mode.roulette) return;
     const def = PROPS[d.type], me = this.dims(p);
-    if (Math.hypot(d.x - p.x, d.y + def.h / 2 - p.y - me.h / 2, d.z - p.z) > R.TRANSFORM.range + def.r + me.r + 1) return;
+    if (it) {
+      if (this.mode.kinds) return;
+      const b = it.box, gap = (v: number, lo: number, hi: number) => Math.max(lo - v, 0, v - hi); // distance au meuble, pas à son centre
+      if (Math.hypot(gap(p.x, b.x0, b.x1), gap(p.y + me.h / 2, b.y0, b.y1), gap(p.z, b.z0, b.z1)) > R.TRANSFORM.bigRange + me.r + 1) return;
+    } else if (Math.hypot(d.x - p.x, d.y + def.h / 2 - p.y - me.h / 2, d.z - p.z) > R.TRANSFORM.range + def.r + me.r + 1) return;
     if ((p.cds.transform ?? 0) > now + 60) return;
     const spot = unstick(this.world.boxes, p.x, p.y, p.z, def.r, def.h);
     if (!spot) return void p.sock?.emit('fx', { k: 'info', text: 'Pas la place ici, recule un peu.' } satisfies Fx);
@@ -313,7 +317,8 @@ export class Room {
   /** Mode Roulette : forme imposée, parmi les objets présents sur la carte et qui tiennent à cet endroit. */
   private spin(p: Player, now: number) {
     p.nextForm = now + this.mode.roulette! * 1000; this.dirty = true;
-    const types = [...new Set(this.world.decor.map(d => d.type))].filter(t => t !== p.form).sort(() => Math.random() - 0.5);
+    const giant = Math.random() < 0.3 ? this.world.map.items.map(q => q.id) : [];
+    const types = giant.length ? giant.sort(() => Math.random() - 0.5) : [...new Set(this.world.decor.map(d => d.type))].filter(t => t !== p.form).sort(() => Math.random() - 0.5);
     for (const t of types) { const spot = unstick(this.world.boxes, p.x, p.y, p.z, PROPS[t].r, PROPS[t].h); if (spot) return this.become(p, t, spot); }
   }
   private ability(p: Player, name: any, now: number) {
@@ -322,10 +327,10 @@ export class Room {
     if (p.role === 'prop') {
       if (name === 'dash' && this.ready(p, 'dash', A.dash.cd, now)) { p.dashUntil = now + A.dash.dur * 1000; this.fxSeen(p, { k: 'dash', id: p.id }); }
       if (name === 'decoy' && PROPS[p.form] && this.ready(p, 'decoy', p.agent ? A.agentDecoy.cd : A.decoy.cd, now)) {
-        const { r, h } = this.dims(p); // on le traverse, seuls les tirs le touchent
+        // on le traverse, seuls les tirs le touchent
         const mine = this.decoys.filter(d => d.owner === p.id), max = p.agent ? A.agentDecoy.max : 1;
         if (mine.length >= max) this.decoys = this.decoys.filter(d => d !== mine[0]);
-        this.decoys.push({ id: this.decoyId++, owner: p.id, type: p.form, x: r3(p.x), y: r3(p.groundY), z: r3(p.z), yaw: r3(p.yaw), box: boxAt(p.x, p.groundY, p.z, r, h) });
+        this.decoys.push({ id: this.decoyId++, owner: p.id, type: p.form, x: r3(p.x), y: r3(p.groundY), z: r3(p.z), yaw: r3(p.yaw) });
       }
     } else if (this.phase === 'hunt') {
       if (name === 'sonar' && this.ready(p, 'sonar', A.sonar.cd, now)) {
@@ -362,10 +367,10 @@ export class Room {
     let t = w.t, who: Player | null = null, dec: Decoy | null = null;
     for (const q of this.players) {
       if (q.role !== 'prop' || !q.alive) continue;
-      const h = this.rewind(q, at), dm = this.dims(q), k = rayBox(boxAt(h[0], h[1], h[2], dm.r + 0.06, dm.h + 0.04), o[0], o[1], o[2], v[0], v[1], v[2]);
+      const h = this.rewind(q, at), dm = this.dims(q), k = rayForm(PROPS[q.form] ?? dm, h[0], h[1], h[2], q.yaw, o[0], o[1], o[2], v[0], v[1], v[2], 0.05);
       if (k < t + 0.05) { t = Math.min(t, k); who = q; }
     }
-    for (const q of this.decoys) { const k = rayBox(q.box, o[0], o[1], o[2], v[0], v[1], v[2]); if (k < t) { t = k; who = null; dec = q; } }
+    for (const q of this.decoys) { const k = rayForm(PROPS[q.type], q.x, q.y, q.z, q.yaw, o[0], o[1], o[2], v[0], v[1], v[2]); if (k < t) { t = k; who = null; dec = q; } }
     const hit = who ? 'player' : dec ? 'decoy' : w.kind === 'decor' ? 'decor' : 'none';
     this.fx({ k: 'shot', id: p.id, to: [r3(o[0] + v[0] * t), r3(o[1] + v[1] * t), r3(o[2] + v[2] * t)], hit });
     if (who) {

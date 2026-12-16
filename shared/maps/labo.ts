@@ -3,7 +3,7 @@ import { box, cyl, sph, torus } from '../prims.ts';
 import { Builder } from './builder.ts';
 import type { MapDef, Zone } from './types.ts';
 
-const b = new Builder(), H = 12, INK = '#2c3350', W = '#eef4fb', G = '#8794ad', LIME = '#7bea4f', CY = '#4fe0f0', VIO = '#9b6bff', OUT = '#4a4f78', TR = '#c9d4ea', CH = '#b7d7f2', SE = '#a8dba0', RE = '#c5b4f5', AC = '#dfe6f2', ST = '#f2c79a', CU = '#9fe3dd';
+const b = new Builder('labo'), H = 12, INK = '#2c3350', W = '#eef4fb', G = '#8794ad', LIME = '#7bea4f', CY = '#4fe0f0', VIO = '#9b6bff', OUT = '#4a4f78', TR = '#c9d4ea', CH = '#b7d7f2', SE = '#a8dba0', RE = '#c5b4f5', AC = '#dfe6f2', ST = '#f2c79a', CU = '#9fe3dd';
 const D = (at: number) => [{ at, w: 5.4, h: 8 }];
 b.wall('x', -26, -34.4, 34.4, H, OUT, CH, [], TR).draw(box(1, 0, -25.55, 21.2, H, 0.12, RE, { r: 0 }), box(23, 0, -25.55, 21.2, H, 0.12, ST, { r: 0 }));
 b.wall('x', 26, -34.4, 34.4, H, SE, OUT, [], TR).draw(box(1, 0, 25.55, 21.2, H, 0.12, AC, { r: 0 }), box(23, 0, 25.55, 21.2, H, 0.12, CU, { r: 0 }));
@@ -33,9 +33,20 @@ b.crates(30.6, -20.6, 1, 4, ['#c58e54', '#d9a566']).block(30.6, 0, -15.4, 4.6, 6
 [[18, 22, LIME], [24, 22, '#ff8fc0'], [30, 22, CY], [30.6, 14, VIO]].forEach(([x, z, c]) => { const X = x as number, Z = z as number; b.block(X, 0, Z, 4.2, 1.6, 4.2, INK, { r: 0.3 }).block(X, 1.6, Z, 2.4, 7, 2.4, c as string, { hidden: true }).draw(cyl(X, 1.6, Z, 3.2, 6.4, 3.2, c as string), cyl(X, 8, Z, 3.8, 0.9, 3.8, INK), sph(X - 0.5, 4, Z + 1.35, 0.8, 1, 0.4, '#fff'), sph(X + 0.5, 4, Z + 1.35, 0.8, 1, 0.4, '#fff'), sph(X - 0.4, 4.2, Z + 1.5, 0.35, 0.45, 0.2, INK), sph(X + 0.6, 4.2, Z + 1.5, 0.35, 0.45, 0.2, INK)); });
 b.block(16, 0, 6, 4, 1.6, 4, G, { r: 0.2 }).block(19.6, 0, 5.4, 3, 3.2, 3, W, { r: 0.2 }); zones.push({ name: 'machine cuves', x0: 18.3, x1: 20.9, z0: 4.1, z1: 6.7, y: 3.2, n: 1, types: SCI });
 
+// ───────── Meubles dans lesquels on peut se transformer ─────────
+for (const [x, z] of [[-27, -18], [-18, -18], [-27, -8]]) b.item('Paillasse', 'une', x - 3.4, x + 3.4, z - 1.8, z + 1.8).item('Tabouret', 'un', x + 3.45, x + 5, z - 1, z + 1);
+b.item('Étagère de labo', 'une', -32.2, -11.8, -25.8, -23, -1, 5).item('Centrifugeuse', 'une', -15.6, -12.4, -6.6, -3.4).item('Marchepied', 'un', -17.3, -15.65, -6.1, -3.9);
+for (const [x, z] of [[-29, 8], [-25, 11.4], [-29, 14.6], [-18, 20]]) b.item('Champignon géant', 'un', x - 1.4, x + 1.4, z - 1.4, z + 1.4);
+for (const [x, z] of [[-29, 21.6], [-16, 8]]) b.item('Jardinière', 'une', x - 3.7, x + 3.7, z - 1.9, z + 1.9);
+b.item('Réacteur', 'un', -4, 6, -18, -8).item('Pupitre de commande', 'un', 7.8, 11.5, -25.4, -20).item('Marchepied', 'un', 5.8, 7.7, -24.2, -21).item('Comptoir d’accueil', 'un', -4.4, 6.4, 20, 23.1).item('Tabouret', 'un', 6.45, 8.4, 20.3, 22.5).item('Banquette', 'une', -9.2, -6, 2.5, 6.7).item('Banquette', 'une', 8.2, 11.4, 2.5, 6.7);
+b.item('Pile de cartons', 'une', 28.3, 32.9, -22.9, -18.4).item('Conteneur', 'un', 28.2, 33, -18.3, -12.4).item('Caisses', 'des', 14.9, 21.2, -24.7, -20.5).item('Caisse plate', 'une', 14.4, 19.6, -6.1, -1.9);
+for (const [x, z] of [[18, 22], [24, 22], [30, 22], [30.6, 14]]) b.item('Cuve', 'une', x - 2.3, x + 2.3, z - 2.3, z + 2.3);
+b.item('Machine', 'une', 13.9, 18, 3.9, 8.1).item('Machine', 'une', 18.05, 21.2, 3.8, 7);
+
 export const labo: MapDef = {
   id: 'labo', name: 'Laboratoire secret', tagline: 'Ne touche à rien. Surtout si ça te regarde.',
   density: 1,
+  ...b.finish(),
   bounds: { x0: -34, x1: 34, y0: -1, y1: 40, z0: -26, z1: 26 },
   solids: [{ x0: -60, x1: 60, y0: -4, y1: 0, z0: -50, z1: 50 }, ...b.solids], visuals: b.visuals,
   floors: [

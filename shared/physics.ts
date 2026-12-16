@@ -24,6 +24,7 @@ export function stepBody(p: Body, boxes: Box[], dt: number, gravity: number): vo
   moveAxis(p, boxes, 'z', p.vz * dt, wasGround);
 
   p.vy = Math.max(p.vy - gravity * dt, -30);
+  const y0 = p.y;
   p.y += p.vy * dt;
   p.ground = false;
   for (const b of boxes) {
@@ -33,7 +34,7 @@ export function stepBody(p: Body, boxes: Box[], dt: number, gravity: number): vo
       p.y = b.y1;
       if (b.bounce && p.vy < -5) { p.vy = Math.min(-p.vy * 1.12, 12.5); p.bounced = true; }
       else { p.vy = 0; p.ground = true; }
-    } else { p.y = b.y0 - p.h - 1e-4; p.vy = 0; }
+    } else { p.y = Math.max(y0, b.y0 - p.h - 1e-4); p.vy = 0; }
   }
 }
 
@@ -46,7 +47,7 @@ function depenetrate(p: Body, boxes: Box[]) {
     let moved = false;
     for (const b of boxes) {
       if (!hits(b, p.x, p.y, p.z, p.r, p.h)) continue;
-      const outs: [number, 'x' | 'y' | 'z', number][] = [[p.x + p.r - b.x0, 'x', -1], [b.x1 - p.x + p.r, 'x', 1], [p.z + p.r - b.z0, 'z', -1], [b.z1 - p.z + p.r, 'z', 1], [b.y1 - p.y, 'y', 1], [p.y + p.h - b.y0, 'y', -1]];
+      const outs: [number, 'x' | 'y' | 'z', number][] = [[p.x + p.r - b.x0, 'x', -1], [b.x1 - p.x + p.r, 'x', 1], [p.z + p.r - b.z0, 'z', -1], [b.z1 - p.z + p.r, 'z', 1], [b.y1 - p.y, 'y', 1], [b.y0 > p.y + 0.05 ? p.y + p.h - b.y0 : Infinity, 'y', -1]]; // vers le bas seulement si le bloc est au-dessus des pieds
       const [d, ax, s] = outs.reduce((m, o) => (o[0] < m[0] ? o : m));
       p[ax] += s * (d + 1e-4); moved = true;
     }
@@ -71,7 +72,7 @@ function moveAxis(p: Body, boxes: Box[], ax: 'x' | 'z', d: number, canStep: bool
 /** Cherche la place libre la plus proche (transformation, retour à la taille normale...). */
 export function unstick(boxes: Box[], x: number, y: number, z: number, r: number, h: number): { x: number; y: number; z: number } | null {
   if (fits(boxes, x, y + 1e-3, z, r, h)) return { x, y, z };
-  for (const up of [0, 0.3, 0.7]) for (const d of [0.15, 0.3, 0.5, 0.75, 1, 1.3]) for (let a = 0; a < 12; a++) {
+  for (const up of [0, 0.3, 0.7]) for (const d of r > 1 ? [0.3, 0.6, 1, 1.4, 1.9, 2.4, 3] : [0.15, 0.3, 0.5, 0.75, 1, 1.3]) for (let a = 0; a < 12; a++) {
     const nx = x + Math.cos((a * Math.PI) / 6) * d, nz = z + Math.sin((a * Math.PI) / 6) * d;
     if (fits(boxes, nx, y + up + 1e-3, nz, r, h) && !crosses(boxes, x, y + 0.2, z, nx, nz)) return { x: nx, y: y + up, z: nz };
   }
@@ -97,6 +98,15 @@ export function rayBox(b: Box, ox: number, oy: number, oz: number, dx: number, d
     if (t0 > t1) return Infinity;
   }
   return t0;
+}
+
+/** Rayon contre un déguisement : boîte simple pour un petit objet, boîtes réelles tournées avec lui pour un meuble. */
+export function rayForm(def: { r: number; h: number; hit?: Box[] }, x: number, y: number, z: number, yaw: number, ox: number, oy: number, oz: number, dx: number, dy: number, dz: number, pad = 0): number {
+  if (!def.hit) return rayBox(boxAt(x, y, z, def.r + pad, def.h + pad), ox, oy, oz, dx, dy, dz);
+  const c = Math.cos(yaw), s = Math.sin(yaw), px = ox - x, pz = oz - z;
+  let t = Infinity;
+  for (const b of def.hit) t = Math.min(t, rayBox(b, px * c - pz * s, oy - y, px * s + pz * c, dx * c - dz * s, dy, dx * s + dz * c));
+  return t;
 }
 
 export function boxAt(x: number, y: number, z: number, r: number, h: number): Box {

@@ -218,6 +218,16 @@ test('chaque carte se joue : manche lancée, départs valides, décor présent',
   }
 });
 
+test('meuble géant : on devient un pouf ou un canapé, on se déplace, et les tirs le touchent', async t => {
+  const { bots } = await setup(t, 2, { hide: 0.3, duration: 60 }); const { hunters: [h], props: [p] } = await begin(bots); await hunting(bots);
+  const m = mapById('maison'), frigo = m.items.find(i => i.name === 'Frigo')!; p.s.emit('transform', frigo.id); await sleep(150);
+  if (Math.hypot(p.pos[0] - frigo.x, p.pos[2] - frigo.z) > 12) assert.equal(p.me.form, 'blob', 'trop loin');
+  const pool = m.items.find(i => i.name === 'Piscine gonflable')!; await walk(p, [[3, 17.5]]);
+  p.s.emit('transform', pool.id); await until(() => p.me.form === pool.id, 'devient une piscine'); await sleep(100);
+  const c = p.corrections; p.move(p.pos[0] - 0.15, p.pos[1], p.pos[2]); await sleep(120); assert.equal(p.corrections, c); assert.equal(h.me.role, 'hunter');
+  const hp = p.st.me.hp; h.shootAt(p.pos[0] - 4.5, p.pos[1] + 0.9, p.pos[2]); await sleep(200); assert.ok(p.st.me.hp < hp || h.fx.some(f => f.k === 'shot' && f.hit === 'player'), 'touché sur le bord, loin du centre');
+});
+
 test('hôte parti : un autre prend le relais ; chat séparé par camp en manche', async t => {
   const { bots } = await setup(t, 5, { hide: 0.2, duration: 60 });
   bots[1].s.emit('chat', 'coucou   <b>tout le monde</b>');
