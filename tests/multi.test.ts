@@ -278,6 +278,16 @@ test('culbute : course à 5, portes vérifiées par le serveur, arrivée, qualif
   await until(() => bots.every(q => q.st.phase === 'lobby' && !q.st.race), 'retour au salon');
 });
 
+test('culbute : l’épreuve est annoncée avant la position de départ, sur toutes les épreuves', async t => {
+  const { LEVELS } = await import('../shared/race/levels.ts'), { bots } = await setup(t, 2, { race: RACE }, { game: 'race', rounds: 1 }), b = bots[1];
+  for (const l of LEVELS) {
+    const log: string[] = [], S = (v: RoomView) => log.push(v.race?.level === l.id ? 'épreuve' : 'autre'), Q = () => log.push('position'); bots[0].s.emit('settings', { level: l.id }); await until(() => b.st.settings.level === l.id, 'choix'); b.s.on('state', S); b.s.on('pos', Q);
+    bots[0].s.emit('start'); await until(() => log.includes('position') && b.st.race?.stage === 'play', 'départ'); assert.ok(log.indexOf('épreuve') >= 0 && log.indexOf('épreuve') < log.indexOf('position'), log.join()); assert.ok([...Array(12).keys()].some(i => { const s = l.start(i); return Math.hypot(s[0] - b.pos[0], s[1] - b.pos[1], s[2] - b.pos[2]) < 0.01; }));
+    const c = b.corrections; b.move(b.pos[0] + 0.05, b.pos[1], b.pos[2]); await sleep(120); assert.equal(b.corrections, c); assert.ok(Math.abs(bots[0].snap!.p.find(r => r[0] === b.st.you)![1] - b.pos[0]) < 0.01, 'mouvement pris en compte');
+    b.s.off('state', S); b.s.off('pos', Q); bots[0].s.emit('stop'); await until(() => b.st.phase === 'lobby', 'salon');
+  }
+});
+
 test('culbute : triche refusée (téléportation à l’arrivée), chute renvoyée au départ', async t => {
   const { bots } = await setup(t, 2, { race: RACE }, { game: 'race', level: 'petitdej', rounds: 1 }); bots[0].s.emit('start'); await until(() => bots.every(b => b.st.race?.stage === 'play'), 'départ');
   const b = bots[0]; let c = b.corrections; b.move(0, 8, -138); await until(() => b.corrections > c, 'refusé'); c = b.corrections;

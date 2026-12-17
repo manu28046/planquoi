@@ -20,6 +20,7 @@ export interface RaceHooks { hint(text: string, kind: 'good' | 'bad' | 'info', m
 export class RaceGame {
   st: RoomView | null = null; locked = false; pushAt = 0; private level: Level | null = null; private key = ''; private walls: Wall[] = []; private ents = new Map<number, Ent>(); private root = new THREE.Group();
   private moving: { m: Mover; o: THREE.Object3D }[] = []; private wallObj: THREE.Group[] = []; private doorObj: { o: THREE.Group; box: Box; shake: number; fall: number }[] = []; private tileObj: { o: THREE.Group; at: number }[] = []; private pool: THREE.Mesh | null = null;
+  private home: [number, number, number] | null = null; // dernière position donnée par le serveur
   private b: Body = { x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, r: RUN.r, h: RUN.h, ground: true, on: null }; private prev = { x: 0, y: 0, z: 0 }; private corr = -1; private yaw = 0; private pitch = -0.25; private model = Math.PI; private acc = 0; private sendT = 0; private camD = 6;
   private stun = 0; private dive = 0; private immune = 0; private coyote = 0; private jumpBuf = 0; private diveReady = true; private carry: { m?: Mover; b: Box } | null = null; private touchT = 0; private stepT = 0; private shake = 0; private t = 0; private last = performance.now(); private spect = 0; private beep = 9;
 
@@ -33,11 +34,12 @@ export class RaceGame {
   // ───────── Réseau ─────────
   state(v: RoomView) {
     this.st = v; const r = v.race!, key = `${r.round}:${r.level}:${r.t0}`;
-    if (key !== this.key) { this.key = key; this.build(levelById(r.level), r.seed); this.stun = this.dive = this.immune = 0; this.carry = null; this.yaw = r.level === 'maree' ? 0 : 0; this.pitch = -0.28; this.beep = 9; this.camD = 6; this.last = performance.now(); }
+    if (key !== this.key) { this.key = key; this.build(levelById(r.level), r.seed); this.stun = this.dive = this.immune = 0; this.carry = null; this.acc = 0; if (this.home) this.put(this.home); this.yaw = r.level === 'maree' ? 0 : 0; this.pitch = -0.28; this.beep = 9; this.camD = 6; this.last = performance.now(); }
     r.tiles.forEach(([i, at]) => { if (this.tileObj[i]) this.tileObj[i].at ||= at; }); r.doors.forEach(i => { const d = this.doorObj[i]; if (d && d.fall < 0) d.fall = 0; });
   }
   leave() { if (!this.level) return; for (const e of this.ents.values()) this.drop(e); this.ents.clear(); this.clear(); this.level = null; this.key = ''; this.st = null; }
-  pos([x, y, z, n]: [number, number, number, number, boolean]) { this.corr = n; Object.assign(this.b, { x, y, z, vx: 0, vy: 0, vz: 0, ground: true }); this.prev = { x, y, z }; this.stun = this.dive = 0; this.carry = null; this.model = Math.PI; }
+  pos([x, y, z, n]: [number, number, number, number, boolean]) { this.corr = n; this.home = [x, y, z]; this.put(this.home); this.stun = this.dive = 0; this.carry = null; this.model = Math.PI; }
+  private put([x, y, z]: [number, number, number]) { Object.assign(this.b, { x, y, z, vx: 0, vy: 0, vz: 0, ground: true, on: null }); this.prev = { x, y, z }; }
   snap(s: Snap) { for (const [id, x, y, z, yaw, st] of s.p) { const e = this.ent(id); e.buf.push([s.t, x, y, z, yaw, st]); if (e.buf.length > 30) e.buf.shift(); e.seen = s.t; } for (const [id, e] of this.ents) if (s.t - e.seen > 250) { this.drop(e); this.ents.delete(id); } }
   fx(f: Fx) {
     const F = this.stage.fx, mine = (id: number) => id === this.st?.you;

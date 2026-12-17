@@ -181,8 +181,8 @@ export class Room {
   private startRace(now: number) {
     this.decoys = []; this.toggles.clear(); this.event = null; this.blindUntil = 0; this.solo = this.players.length === 1; this.phase = 'race';
     for (const p of this.players) { p.st = emptyStats(); p.reviveAt = 0; p.koUntil = 0; p.form = 'blob'; p.hp = 0; p.agent = p.spare = false; p.alive = false; }
-    this.race = new RaceRun({ players: () => this.players, correct: p => this.correct(p as Player), fx: f => this.fx(f), say: t => this.say(t), changed: () => { this.dirty = true; }, finish: r => { this.io.to(this.code).emit('results', r); this.toLobby(); } }, { ...this.settings }, this.tm.race, now);
-    this.dirty = true;
+    this.race = new RaceRun({ players: () => this.players, correct: p => this.correct(p as Player), fx: f => this.fx(f), say: t => this.say(t), changed: () => { this.dirty = true; }, flush: () => { if (this.race) { const n = Date.now(); for (const p of this.players) p.sock?.emit('state', this.view(p, n)); } }, finish: r => { this.io.to(this.code).emit('results', r); this.toLobby(); } }, { ...this.settings }, this.tm.race, now);
+    this.race.begin(now); this.dirty = true;
   }
   private hunterSpot(i: number): [number, number, number] { const [x, y, z] = this.world.map.hunterSpawn; return [x + ((i % 4) - 1.5) * 1.3, y, z + Math.floor(i / 4) * 1.3]; }
   private setRole(p: Player, role: Role, now: number) {

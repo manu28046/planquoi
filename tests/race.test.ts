@@ -45,3 +45,10 @@ test('survie : rester planté fait perdre', () => {
   const m = LEVELS.find(l => l.id === 'murs')!, w = makeWalls(m, 9); assert.deepEqual(w, makeWalls(m, 9)); assert.ok(w.every(q => q.low || q.holes.length > 0));
 });
 test('qualifications : toujours moins de joueurs, un seul gagnant', () => { for (let n = 2; n <= 12; n++) for (const R of [1, 3, 5]) { let k = n; for (let r = 0; r < R; r++) { const q = Math.min(k, qualifies(n, r, R)); assert.ok(q >= 1 && q <= k); k = q; } assert.equal(k, 1); } });
+
+test('Balai fou : jouable en sautant au bon moment, de plus en plus dur', () => {
+  const l = LEVELS.find(q => q.id === 'balai')!, times = [0, 3, 5, 8, 11].map(i => {
+    const s = l.start(i), b: Body = { x: s[0], y: s[1], z: s[2], vx: 0, vy: 0, vz: 0, r: RUN.r, h: RUN.h, ground: true };
+    for (let t = 0; t < l.time; t += 1 / 60) { if (b.ground && [0.14, 0.2, 0.26].some(k => hazard(l, t + k, b))) { b.vy = RUN.jump; b.ground = false; } stepBody(b, l.solids, 1 / 60, RUN.gravity); if (hazard(l, t, b)) return t; } return l.time;
+  }); console.log('balai', times.map(t => t.toFixed(0) + 's').join(' ')); assert.ok(times.every(t => t > 25), times.join());
+});

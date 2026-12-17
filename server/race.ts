@@ -7,7 +7,7 @@ import type { Fx, Look, RaceView, ResultRow, Results, Settings } from '../shared
 /** Ce que la course lit et modifie sur un joueur du salon. */
 export interface Runner { id: number; name: string; look: Look; sock: { emit(ev: string, d: unknown): unknown } | null; role: string; firstRole: string; alive: boolean; wins: number; x: number; y: number; z: number; yaw: number; pitch: number; hist: unknown[]; budget: number; lastMove: number; corr: number; cds: Record<string, number> }
 interface Info { state: 'run' | 'done' | 'out' | 'wait'; cp: number; order: number; falls: number; pushes: number; dives: number; points: number; qualified: number; first: number; fellAt: number; grounded: number }
-export interface RaceHost { players(): Runner[]; correct(p: Runner): void; fx(f: Fx): void; say(t: string): void; changed(): void; finish(r: Results): void }
+export interface RaceHost { players(): Runner[]; correct(p: Runner): void; fx(f: Fx): void; say(t: string): void; changed(): void; /** envoie tout de suite l'état à tous */ flush(): void; finish(r: Results): void }
 export interface RaceTimings { intro: number; outro: number; time: number | null }
 
 const POINTS = [12, 10, 8, 7, 6, 5, 4, 3, 2, 1, 1, 1], r3 = (v: number) => Math.round(v * 1000) / 1000;
@@ -27,22 +27,23 @@ export class RaceRun {
       for (let i = 0; i < s.rounds; i++) { const wantLast = i === s.rounds - 1 || i % 2 === 1 && s.rounds > 3; this.order.push((wantLast ? last.shift() ?? races.shift() : races.shift() ?? last.shift())!); }
     }
     for (const p of ps) this.add(p);
-    this.next(now);
   }
+  begin(now: number) { this.next(now); }
   private add(p: Runner) { this.info.set(p.id, { state: 'wait', cp: -1, order: 0, falls: 0, pushes: 0, dives: 0, points: 0, qualified: 0, first: 0, fellAt: 0, grounded: 0 }); p.role = p.firstRole = 'runner'; }
   private of(st: Info['state']) { return this.host.players().filter(p => this.info.get(p.id)?.state === st); }
 
   private next(now: number) {
     this.round++; this.level = levelById(this.order[this.round]); this.seed = Math.floor(Math.random() * 2 ** 31); this.stage = 'intro'; this.t0 = now + this.tm.intro * 1000; this.until = this.t0 + (this.tm.time ?? this.level.time) * 1000;
     this.outs = []; this.dones = []; this.tiles.clear(); this.opened.clear(); this.hurried = false; this.real = realDoors(this.level, this.seed);
-    let i = 0;
+    let i = 0; const starters: Runner[] = [];
     for (const p of this.host.players().map(p => ({ p, k: Math.random() })).sort((a, b) => a.k - b.k).map(q => q.p)) {
       let f = this.info.get(p.id); if (!f) { if (this.s.format === 'elim') continue; this.add(p); f = this.info.get(p.id)!; } // en mode points, les retardataires entrent à l'épreuve suivante
       if (f.state === 'out' && this.s.format === 'elim' && !this.solo) continue;
-      f.state = 'run'; f.cp = -1; f.order = 0; f.grounded = now; p.alive = true; p.hist = []; p.cds = {}; [p.x, p.y, p.z] = this.level.start(i++ % 12); p.yaw = Math.PI; p.pitch = 0; this.host.correct(p);
+      f.state = 'run'; f.cp = -1; f.order = 0; f.grounded = now; p.alive = true; p.hist = []; p.cds = {}; [p.x, p.y, p.z] = this.level.start(i++ % 12); p.yaw = Math.PI; p.pitch = 0; starters.push(p);
     }
     const n = this.of('run').length; this.target = this.solo ? 1 : this.s.format === 'points' ? n : Math.min(n - (n > 1 ? 1 : 0), qualifies(this.entrants, this.round, this.order.length)); this.target = Math.max(1, this.target);
-    this.host.changed();
+    // l'épreuve d'abord, les positions de départ ensuite : le client doit savoir où il est avant d'y être placé
+    this.host.flush(); for (const p of starters) this.host.correct(p); this.host.changed();
   }
 
   tick(now: number) {

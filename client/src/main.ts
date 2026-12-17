@@ -11,7 +11,7 @@ import { Net } from './net.ts';
 import { Game } from './game.ts';
 import { RaceGame } from './race.ts';
 import { LEVELS, levelById } from '../../shared/race/levels.ts';
-import { RUN } from '../../shared/race/engine.ts';
+import * as engine from '../../shared/race/engine.ts';
 import { fallbackMouse, grab, keyName, keys, moveKeys, setupInput } from './input.ts';
 import { sfx, unlock } from './audio.ts';
 import { btn, closePanel, controls, raceControls, customPanel, helpPanel, panel, panelOpen, settingsPanel, statsPanel } from './panels.ts';
@@ -32,7 +32,7 @@ game.stage.setQuality(profile.opt.low);
 const net: Net = new Net({
   status(s) { status = s; drawStatus(); },
   state(v) { const was = st?.phase, first = !st; st = v; if (v.race) { if (!game.st?.race) game.suspend(); game.st = v; race.state(v); } else { race.leave(); game.state(v); } onState(was, first); },
-  snap: s => { if (racing()) race.snap(s); else game.snap(s); }, pos: p => { if (racing()) race.pos(p); else game.pos(p); },
+  snap: s => { if (racing()) race.snap(s); else game.snap(s); }, pos: p => { game.pos(p); race.pos(p); }, // aux deux jeux : la position peut arriver juste avant l'annonce de la partie
   fx(f) {
     if (racing()) race.fx(f); else game.fx(f);
     if (f.k === 'info') feed(f.text);
@@ -214,7 +214,7 @@ function raceHud(v: RoomView) {
   const inf = v.solo ? '' : l.kind === 'race' ? `${r.done.length}/${r.target} ${r.format === 'points' ? 'arrivés' : r.target > 1 ? 'qualifiés' : 'à l’arrivée'}` : `${all} debout${r.format === 'elim' ? `, ${r.target} à garder` : ''}`;
   keyed(els.team, inf + run + r.stage + r.done.includes(v.you), () => [h('b.prop', null, run ? 'En course' : r.done.includes(v.you) ? 'Arrivé' : r.out.includes(v.you) ? 'Tombé' : 'Spectateur'), inf && h('span', null, inf)]);
   const sp = run ? '' : race.spectating ? `Tu suis ${race.spectating}. Clic : joueur suivant` : ''; if (els.prompt.textContent !== sp) els.prompt.textContent = sp; els.prompt.classList.toggle('on', !!sp);
-  els.abil.hidden = !run; if (run) { keyed(els.abil, 'race' + v.solo, () => [h('div.ab', null, h('kbd', null, keyName('KeyE')), h('span', null, 'Plonger')), !v.solo && h('div.ab', { id: 'ab-push' }, h('kbd', null, 'Clic'), h('span', null, 'Pousser'), h('i'))]); const e = document.getElementById('ab-push'); if (e) { const c = Math.max(0, race.pushAt - performance.now()) / (RUN.pushCd * 1000); e.classList.toggle('off', c > 0); (e.lastChild as HTMLElement).style.transform = `scaleX(${c})`; } }
+  els.abil.hidden = !run; if (run) { keyed(els.abil, 'race' + v.solo, () => [h('div.ab', null, h('kbd', null, keyName('KeyE')), h('span', null, 'Plonger')), !v.solo && h('div.ab', { id: 'ab-push' }, h('kbd', null, 'Clic'), h('span', null, 'Pousser'), h('i'))]); const e = document.getElementById('ab-push'); if (e) { const c = Math.max(0, race.pushAt - performance.now()) / (engine.RUN.pushCd * 1000); e.classList.toggle('off', c > 0); (e.lastChild as HTMLElement).style.transform = `scaleX(${c})`; } }
   els.board.hidden = !keys.has('Tab'); if (!els.board.hidden) { const pt = new Map(r.points); keyed(els.board, JSON.stringify([r.points, r.done, r.out, v.players.length]) + net.ping, () => [h('h2', null, `Salon ${v.code}`), h('ul', null, [...v.players].sort((a, b) => (pt.get(b.id) ?? 0) - (pt.get(a.id) ?? 0)).map(p => h('li' + (r.out.includes(p.id) ? '.out' : ''), null, h('i', { style: `--c:${R.COLORS[p.look.color]}` }), h('b', null, p.name), h('span', null, r.format === 'points' ? `${pt.get(p.id) ?? 0} pts` : r.out.includes(p.id) ? 'Éliminé' : r.done.includes(p.id) ? 'Qualifié' : r.playing.includes(p.id) ? 'En course' : 'Spectateur')))), h('p.note', null, `Latence : ${net.ping} ms`)]); }
 }
 function hud() {
@@ -242,4 +242,4 @@ function hud() {
 
 function loop() { requestAnimationFrame(loop); if (racing()) race.frame(); else game.frame(); hud(); }
 void document.fonts.load('40px "Bagel Fat One"').finally(() => { if (session.room) toast('Reprise de ta partie…'); screen(); loop(); });
-if (import.meta.env.DEV || params.has('debug')) (window as any).__game = { game, race, net, get st() { return st; }, setLock, moveKeys };
+if (import.meta.env.DEV || params.has('debug')) (window as any).__game = { game, race, engine, net, get st() { return st; }, setLock, moveKeys };
