@@ -80,14 +80,15 @@ test('déplacement : mouvement normal accepté et diffusé, téléportation et t
   const { bots } = await setup(t, 5);
   const { props } = await begin(bots); const p = props[0], other = props[1];
   const c0 = p.corrections, [x, y, z] = p.pos;
-  const dir = [[1, 0], [-1, 0], [0, 1], [0, -1]][0];
+  const { fits } = await import('../shared/physics.ts'), W = world(p); // direction libre : un objet peut se trouver à côté du départ
+  const dir = [[1, 0], [-1, 0], [0, 1], [0, -1]].find(([a, b]) => Array.from({ length: 11 }, (_, i) => i * 0.1).every(k => fits(W.boxes, x + a * k, y + 0.05, z + b * k, 0.44, 1.1)))!;
   for (let i = 1; i <= 8; i++) { p.move(x + dir[0] * 0.12 * i, y, z + dir[1] * 0.12 * i); await sleep(45); }
   await sleep(120);
   const row = other.snap!.p.find(r => r[0] === p.st.you)!;
   assert.equal(p.corrections, c0);
-  assert.ok(Math.abs(row[1] - (x + 0.96)) < 0.01);
+  assert.ok(Math.hypot(row[1] - (x + dir[0] * 0.96), row[3] - (z + dir[1] * 0.96)) < 0.01);
   p.move(x + 15, y, z); await until(() => p.corrections === c0 + 1, 'correction téléportation');
-  assert.ok(Math.abs(p.pos[0] - (x + 0.96)) < 0.01);
+  assert.ok(Math.hypot(p.pos[0] - (x + dir[0] * 0.96), p.pos[2] - (z + dir[1] * 0.96)) < 0.01);
   p.move(p.pos[0], -0.8, p.pos[2]); await until(() => p.corrections === c0 + 2, 'correction sous le sol');
   p.move(p.pos[0], 9, p.pos[2]); await until(() => p.corrections === c0 + 3, 'correction vol');
 });
