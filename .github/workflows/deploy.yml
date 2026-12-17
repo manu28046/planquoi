@@ -1,4 +1,4 @@
-# À chaque push sur main : tests, puis publication du jeu sur GitHub Pages.
+# À chaque push sur main : tests. Puis, si la variable SERVER_URL existe, publication sur GitHub Pages.
 name: Tests et mise en ligne
 on:
   push: { branches: [main] }
@@ -6,9 +6,8 @@ on:
 permissions: { contents: read, pages: write, id-token: write }
 concurrency: { group: pages, cancel-in-progress: true }
 jobs:
-  publier:
+  tests:
     runs-on: ubuntu-latest
-    environment: { name: github-pages, url: "${{ steps.pages.outputs.page_url }}" }
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -16,13 +15,18 @@ jobs:
       - run: npm ci
       - run: npm run typecheck
       - run: npm test
-      - name: Vérifier l'adresse du serveur
-        run: |
-          if [ -z "$VITE_SERVER_URL" ]; then
-            echo "::error::Variable SERVER_URL absente. Settings > Secrets and variables > Actions > Variables > New repository variable : SERVER_URL = https://ton-serveur.onrender.com"
-            exit 1
-          fi
-        env: { VITE_SERVER_URL: "${{ vars.SERVER_URL }}" }
+      - run: npm run build
+  # Facultatif : Settings > Pages > Source = GitHub Actions, puis variable SERVER_URL = adresse du serveur (voir README).
+  pages:
+    needs: tests
+    if: ${{ vars.SERVER_URL != '' }}
+    runs-on: ubuntu-latest
+    environment: { name: github-pages, url: "${{ steps.pages.outputs.page_url }}" }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
       - run: npm run build:client
         env: { VITE_SERVER_URL: "${{ vars.SERVER_URL }}" }
       - uses: actions/upload-pages-artifact@v3

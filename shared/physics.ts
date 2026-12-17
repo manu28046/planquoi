@@ -1,8 +1,8 @@
 // Physique minimale partagée : des boîtes alignées sur les axes (AABB), rien d'autre.
 // Le client l'utilise pour se déplacer, le serveur pour vérifier les déplacements et les tirs.
 
-export interface Box { x0: number; y0: number; z0: number; x1: number; y1: number; z1: number; /** surface rebondissante (lit, canapé) */ bounce?: boolean }
-export interface Body { x: number; y: number; z: number; vx: number; vy: number; vz: number; r: number; h: number; ground: boolean; bounced?: boolean }
+export interface Box { x0: number; y0: number; z0: number; x1: number; y1: number; z1: number; /** surface rebondissante (lit, canapé) */ bounce?: boolean; /** savon : presque aucune adhérence */ slip?: boolean; /** tapis roulant [vx, vz] */ belt?: [number, number] }
+export interface Body { x: number; y: number; z: number; vx: number; vy: number; vz: number; r: number; h: number; ground: boolean; bounced?: boolean; /** bloc sous les pieds */ on?: Box | null }
 
 const STEP_UP = 0.45; // hauteur franchie sans sauter
 
@@ -26,14 +26,14 @@ export function stepBody(p: Body, boxes: Box[], dt: number, gravity: number): vo
   p.vy = Math.max(p.vy - gravity * dt, -30);
   const y0 = p.y;
   p.y += p.vy * dt;
-  p.ground = false;
+  p.ground = false; p.on = null;
   for (const b of boxes) {
     if (!hits(b, p.x, p.y, p.z, p.r, p.h)) continue;
     if (p.vy <= 0 && b.y1 - p.y > 0.8) continue; // coincé dans un bloc : depenetrate s'en charge, on ne grimpe pas dessus
     if (p.vy <= 0) {
       p.y = b.y1;
       if (b.bounce && p.vy < -5) { p.vy = Math.min(-p.vy * 1.12, 12.5); p.bounced = true; }
-      else { p.vy = 0; p.ground = true; }
+      else { p.vy = 0; p.ground = true; p.on = b; }
     } else { p.y = Math.max(y0, b.y0 - p.h - 1e-4); p.vy = 0; }
   }
 }
@@ -98,6 +98,22 @@ export function rayBox(b: Box, ox: number, oy: number, oz: number, dx: number, d
     if (t0 > t1) return Infinity;
   }
   return t0;
+}
+
+/** De combien un meuble (à sa taille réelle) dépasse des limites de la carte. 0 = entièrement dedans. */
+export function overflow(def: { hit?: Box[] }, yaw: number, b: Box, x: number, z: number): number {
+  if (!def.hit) return 0;
+  const c = Math.cos(yaw), s = Math.sin(yaw); let o = 0;
+  for (const q of def.hit) for (const lx of [q.x0, q.x1]) for (const lz of [q.z0, q.z1]) { const X = x + lx * c + lz * s, Z = z - lx * s + lz * c; o = Math.max(o, b.x0 - X, X - b.x1, b.z0 - Z, Z - b.z1); }
+  return o;
+}
+/** Place un meuble géant au plus près du joueur : sans collision, entièrement dans la carte, du même côté des murs. */
+export function placeBig(def: { r: number; h: number; hit?: Box[] }, boxes: Box[], walls: Box[], bounds: Box, x: number, y: number, z: number): { x: number; y: number; z: number } | null {
+  for (let d = 0; d <= 11; d += 0.7) for (let a = 0; a < (d ? 16 : 1); a++) {
+    const nx = x + Math.cos((a * Math.PI) / 8) * d, nz = z + Math.sin((a * Math.PI) / 8) * d;
+    if (overflow(def, 0, bounds, nx, nz) <= 0 && fits(boxes, nx, y + 1e-3, nz, def.r, def.h) && (!d || !crosses(walls, x, y + 0.2, z, nx, nz))) return { x: nx, y, z: nz };
+  }
+  return null;
 }
 
 /** Rayon contre un déguisement : boîte simple pour un petit objet, boîtes réelles tournées avec lui pour un meuble. */

@@ -4,7 +4,7 @@ import * as R from '../../shared/rules.ts';
 import { eventById, modeById } from '../../shared/modes.ts';
 import { mapById } from '../../shared/maps/index.ts';
 import { PROPS } from '../../shared/props.ts';
-import { fits, rayBox, rayForm, stepBody, unstick, type Body } from '../../shared/physics.ts';
+import { fits, overflow, rayBox, rayForm, stepBody, unstick, type Body } from '../../shared/physics.ts';
 import { buildWorld, castWorld, type World } from '../../shared/world.ts';
 import type { Fx, PlayerView, RoomView, Snap } from '../../shared/protocol.ts';
 import { Stage } from './gfx/stage.ts';
@@ -32,6 +32,8 @@ export class Game {
   constructor(canvas: HTMLCanvasElement, private net: () => Net, private h: GameHooks) { this.stage = new Stage(canvas); this.world = this.menuWorld(); this.stage.load(this.world); this.worldKey = 'menu'; }
   private menuWorld(): World { const m = mapById('maison'), w = buildWorld(m, 7), s = m.stage!; return { ...w, decor: w.decor.filter(d => !(d.y === s.y && Math.hypot(d.x - s.x, d.z - s.z) < 6)) }; }
 
+  /** Laisse la scène à la Culbute ; tout est rechargé au retour. */
+  suspend() { for (const e of this.ents.values()) this.drop(e); this.ents.clear(); for (const g of this.decoys.values()) this.stage.scene.remove(g); this.decoys.clear(); this.pings = []; this.target = this.useTarget = null; this.worldKey = ''; this.stage.highlight(-1); this.last = performance.now(); }
   get playing() { return !!this.st && this.st.phase !== 'lobby'; }
   get me() { return this.st?.players.find(p => p.id === this.st!.you) ?? null; }
   get frozen() { const s = this.st, m = this.me; return !!s && !!m && m.role === 'hunter' && (s.phase === 'hide' || this.net().now() < s.blindUntil || m.ko); }
@@ -119,7 +121,12 @@ export class Game {
 
   // ───────── Actions ─────────
   look(dx: number, dy: number) { const k = 0.0023 * profile.opt.sens; this.yaw -= dx * k; this.pitch = Math.max(-1.35, Math.min(1.2, this.pitch - dy * k)); }
-  wheel(d: number) { if (this.me?.role === 'prop' && this.me.alive) this.model += d * (this.big() ? Math.PI / 2 : Math.PI / 12); }
+  /** Dépassement du meuble géant hors de la carte (0 pour un petit objet). */
+  private over(x: number, z: number, yaw = this.model) { return this.big() ? overflow(PROPS[this.form], yaw, this.world.map.bounds, x, z) : 0; }
+  wheel(d: number) {
+    if (this.me?.role !== 'prop' || !this.me.alive) return; const n = this.model + d * (this.big() ? Math.PI / 2 : Math.PI / 12);
+    if (this.over(this.b.x, this.b.z, n) > Math.max(0.2, this.over(this.b.x, this.b.z))) return this.h.hint('Pas la place de pivoter ici.', 'info'); this.model = n;
+  }
   fire() {
     const m = this.me; if (!this.playing || !m) return;
     if (!m.alive) { const l = this.watchable(), i = l.findIndex(p => p.id === this.spectId); this.spectId = l[(i + 1) % Math.max(1, l.length)]?.id ?? 0; return; }
@@ -169,6 +176,8 @@ export class Game {
     if (this.jumpBuf > 0 && this.coyote > 0) { b.vy = R.JUMP_V; b.ground = false; this.coyote = this.jumpBuf = 0; sfx.jump(); }
     this.prev = { x: b.x, y: b.y, z: b.z }; const g0 = b.ground;
     stepBody(b, this.world.boxes, dt, R.GRAVITY * (ev?.gravity ?? 1));
+    // un meuble géant ne dépasse jamais de la carte
+    if (this.big()) { const P = this.prev, o0 = this.over(P.x, P.z) + 0.001; if (this.over(b.x, b.z) > o0) { if (this.over(b.x, P.z) <= o0) { b.z = P.z; b.vz = 0; } else if (this.over(P.x, b.z) <= o0) { b.x = P.x; b.vx = 0; } else { b.x = P.x; b.z = P.z; b.vx = b.vz = 0; } } }
     if (b.bounced) sfx.boing(); else if (!g0 && b.ground) sfx.step();
     if (m.role === 'hunter') this.model = this.yaw + Math.PI;
     else if ((ix || iz) && !this.big()) { let d = Math.atan2(b.vx, b.vz) - this.model; d = Math.atan2(Math.sin(d), Math.cos(d)); this.model += d * Math.min(1, dt * 12); }

@@ -1,6 +1,9 @@
 # PLANQUOI ?!
 
-Prop hunt cartoon multijoueur, jouable dans le navigateur, de 2 à 12 joueurs. *Deviens une tasse. Reste crédible.*
+Party game cartoon multijoueur, jouable dans le navigateur, de 2 à 12 joueurs. Deux jeux dans le même salon :
+
+- **Prop Hunt** : 7 cartes, 8 modes, tous les objets et meubles sont des déguisements possibles.
+- **La Grande Culbute** : 7 épreuves (courses d'obstacles et survie), en tournoi par élimination ou aux points.
 
 ## Lancer sur ton ordinateur
 
@@ -65,6 +68,7 @@ Le jeu est sur `https://TON-PSEUDO.github.io/planquoi/`. Ensuite, chaque `git pu
 
 - **Objet** : une ligne dans `shared/props.ts`, puis son identifiant dans les zones d'une carte.
 - **Carte** : un fichier comme `shared/maps/maison.ts`, à inscrire dans `shared/maps/index.ts`. `npm test` vérifie que tout est accessible et que rien ne se chevauche.
+- **Épreuve de la Culbute** : une entrée dans `shared/race/levels.ts`. `npm test` la fait courir par un robot pour vérifier qu'elle est faisable.
 - **Mode ou événement** : une entrée dans `shared/modes.ts`.
 - **Équilibrage** : tout est dans `shared/rules.ts`.
 

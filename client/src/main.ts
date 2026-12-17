@@ -9,9 +9,12 @@ import type { PlayerView, Results, RoomView, Settings } from '../../shared/proto
 import { fill, h, keyed } from './dom.ts';
 import { Net } from './net.ts';
 import { Game } from './game.ts';
+import { RaceGame } from './race.ts';
+import { LEVELS, levelById } from '../../shared/race/levels.ts';
+import { RUN } from '../../shared/race/engine.ts';
 import { fallbackMouse, grab, keyName, keys, moveKeys, setupInput } from './input.ts';
 import { sfx, unlock } from './audio.ts';
-import { btn, closePanel, controls, customPanel, helpPanel, panel, panelOpen, settingsPanel, statsPanel } from './panels.ts';
+import { btn, closePanel, controls, raceControls, customPanel, helpPanel, panel, panelOpen, settingsPanel, statsPanel } from './panels.ts';
 import { profile, record, save, session, type Gain } from './profile.ts';
 import { levelOf } from '../../shared/rules.ts';
 
@@ -24,20 +27,21 @@ try { if (!document.createElement('canvas').getContext('webgl2')) throw 0; } cat
   ui.append(h('div.modal', null, h('section.card', null, h('h2', null, 'La 3D est désactivée'), h('p', null, 'Ton navigateur ne peut pas afficher le jeu. Active l’accélération matérielle dans ses paramètres, ou essaie avec Chrome, Edge ou Firefox à jour.'))));
 }
 const game = new Game(canvas, () => net, { hint: (t, k) => hint(t, k), hit: () => flash(els.cross, 'hit', 160), hurtMe: () => flash(els.hurt, 'on', 350) });
+const race = new RaceGame(game.stage, () => net, { hint: (t, k, ms) => hint(t, k, ms), banner: (a, b, ms) => banner(a, b, ms) }), racing = () => !!st?.race;
 game.stage.setQuality(profile.opt.low);
 const net: Net = new Net({
   status(s) { status = s; drawStatus(); },
-  state(v) { const was = st?.phase, first = !st; st = v; game.state(v); onState(was, first); },
-  snap: s => game.snap(s), pos: p => game.pos(p),
+  state(v) { const was = st?.phase, first = !st; st = v; if (v.race) { if (!game.st?.race) game.suspend(); game.st = v; race.state(v); } else { race.leave(); game.state(v); } onState(was, first); },
+  snap: s => { if (racing()) race.snap(s); else game.snap(s); }, pos: p => { if (racing()) race.pos(p); else game.pos(p); },
   fx(f) {
-    game.fx(f);
+    if (racing()) race.fx(f); else game.fx(f);
     if (f.k === 'info') feed(f.text);
     if (f.k === 'found') { feed(f.text, 'found'); if (f.id === st?.you) hint(modeById(st!.settings.mode).infect ? 'Trouvé ! Tu rejoins les Fouineurs…' : 'Trouvé ! Clique pour suivre un autre joueur.', 'bad', 4500); }
     if (f.k === 'event') { const e = EVENTS.find(q => q.id === f.id)!; banner(e.name, e.text); sfx.event(); }
   },
-  results(r) { const gain = record(r, st?.you ?? -1), me = r.rows.find(x => x.id === st?.you); results = { r, gain, seen: false }; banner(r.title, r.winner === 'props' ? 'Les Bidules gagnent la manche.' : 'Les Fouineurs gagnent la manche.', 3600); me && !me.won ? sfx.lose() : sfx.win(); setTimeout(() => game.celebrate(r.rows.filter(x => x.won).map(x => x.id)), 150); },
+  results(r) { const gain = record(r, st?.you ?? -1), me = r.rows.find(x => x.id === st?.you); results = { r, gain, seen: false }; banner(r.title, r.winner === 'race' ? 'La Grande Culbute est terminée.' : r.winner === 'props' ? 'Les Bidules gagnent la manche.' : 'Les Fouineurs gagnent la manche.', 3600); me && !me.won ? sfx.lose() : sfx.win(); if (r.winner !== 'race') setTimeout(() => game.celebrate(r.rows.filter(x => x.won).map(x => x.id)), 150); },
   chat(m) { addChat(m); },
-  out(reason) { st = null; game.st = null; results = null; leaveLock(); screen(); toast(reason); },
+  out(reason) { race.leave(); st = null; game.st = null; results = null; leaveLock(); screen(); toast(reason); },
 });
 
 // ───────── Structure ─────────
@@ -80,7 +84,7 @@ function joinPanel() {
 }
 function home() {
   game.setMenu([asPlayer()]); const l = levelOf(profile.xp), net1 = { 'data-net': true, disabled: status !== 'on' };
-  fill(els.screen, h('div.home', null, logo(), h('p.tag', null, 'Deviens une tasse. Reste crédible.'), nameField(),
+  fill(els.screen, h('div.home', null, logo(), h('p.tag', null, 'Deux jeux, une maison géante, zéro dignité.'), nameField(),
     invite ? [btn(`Rejoindre le salon ${invite}`, 'red.big', () => go('join', invite), net1), btn('Non, aller à l’accueil', 'plain', () => { invite = ''; history.replaceState(null, '', location.pathname); home(); })]
       : [btn('Jouer', 'red.big', () => go('quick'), { ...net1, title: 'Rejoint une partie publique, ou en ouvre une' }), h('div.pair', null, btn('Créer une partie', 'yellow', () => go('create'), net1), btn('Rejoindre', 'mint', joinPanel, net1))],
     h('nav', null, btn('Personnalisation', 'plain', () => customPanel(() => { game.setMenu([asPlayer()]); game.menuEmote(0); })), btn('Statistiques', 'plain', statsPanel), btn('Paramètres', 'plain', () => settingsPanel(() => game.stage.setQuality(profile.opt.low))), btn('Comment jouer', 'plain', helpPanel)),
@@ -94,6 +98,11 @@ function mapPicker(v: RoomView) {
   return h('div.maps', null, MAPS.map(m => h('button.map' + (m.id === s.map ? '.on' : ''), { type: 'button', disabled: !host, title: m.tagline, 'aria-pressed': String(m.id === s.map), onclick: () => set(m.id) }, h('b', null, m.name))),
     host && h('button.map.rnd', { type: 'button', onclick: () => { const o = MAPS.filter(m => m.id !== s.map); set(o[Math.floor(Math.random() * o.length)].id); } }, h('b', null, 'Au hasard')));
 }
+/** Choix de l'épreuve de la Culbute. */
+function levelPicker(v: RoomView) {
+  const s = v.settings, host = v.host === v.you, pick = (id: string, name: string, cls = '') => h('button.map' + cls + (s.level === id ? '.on' : ''), { type: 'button', disabled: !host, 'aria-pressed': String(s.level === id), onclick: () => { sfx.click(); net.send('settings', { level: id }); } }, h('b', null, name));
+  return h('div.maps', null, pick('tour', 'Tournoi', '.rnd'), LEVELS.map(l => pick(l.id, l.name)));
+}
 const mapName = (v: RoomView) => MAPS.find(m => m.id === v.settings.map)?.name ?? '';
 function lobby(v: RoomView) {
   game.setMenu(v.players); const s = v.settings, host = v.host === v.you, set = (d: Partial<Settings>) => { sfx.click(); net.send('settings', d); }, link = `${location.origin}${location.pathname}?salon=${v.code}`;
@@ -102,28 +111,33 @@ function lobby(v: RoomView) {
   const copy = async (t: string, b: string) => { try { await navigator.clipboard.writeText(t); toast(b); } catch { panel('Lien d’invitation', h('div', null, h('input.link', { value: t, readOnly: true, onfocus: (e: Event) => (e.target as HTMLInputElement).select() }))); } };
   const n = v.players.length, mode = modeById(s.mode), nh = Math.min(n - 1, mode.oneHunter ? 1 : s.hunters || R.autoHunters(n));
   const scroll = els.screen.querySelector('.lobby')?.scrollTop ?? 0, focused = (document.activeElement as HTMLElement)?.closest('.screen') ? [...els.screen.querySelectorAll('button,select,input')].indexOf(document.activeElement!) : -1;
+  const isRace = s.game === 'race', lv = LEVELS.find(l => l.id === s.level), go = isRace ? lv?.name ?? 'Tournoi' : mapName(v), who = v.players.find(p => p.id === v.host)?.name ?? 'l’hôte', max = sel('Joueurs max', 'max', Array.from({ length: 11 }, (_, i) => [i + 2, String(i + 2)] as [number, string]).filter(([o]) => o >= n));
   fill(els.screen, h('div.lobby', null,
     h('header.room', null, h('div', null, h('span', null, 'Code du salon'), h('b.big', null, v.code)), btn('Copier le lien', 'yellow', () => copy(link, 'Lien copié. Envoie-le à tes amis !')), btn('Quitter', 'plain', quit)),
-    h('h2', null, host ? 'Choisis la carte' : 'Carte'), mapPicker(v), !host && h('p.note', null, `C’est ${v.players.find(p => p.id === v.host)?.name ?? 'l’hôte'}, l’hôte, qui choisit la carte et le mode. Pour choisir toi-même, quitte et crée ta partie.`),
+    h('div.games', null, ([['hunt', 'Prop Hunt', 'Cache-toi en objet'], ['race', 'La Grande Culbute', 'Cours, saute, tombe']] as const).map(([id, name, sub]) => h('button.game.g-' + id + (s.game === id ? '.on' : ''), { type: 'button', disabled: !host, 'aria-pressed': String(s.game === id), onclick: () => set({ game: id }) }, h('b', null, name), h('span', null, sub)))),
+    !host && h('p.note', null, `C’est ${who}, l’hôte, qui choisit le jeu et la carte. Pour choisir toi-même, quitte et crée ta partie.`),
+    isRace ? [h('h2', null, host ? 'Choisis l’épreuve' : 'Épreuve'), levelPicker(v), h('p.desc', null, lv ? `${lv.tagline} ${lv.kind === 'race' ? 'Course : le premier à l’arrivée gagne.' : 'Survie : le dernier debout gagne.'}` : 'Plusieurs épreuves tirées au hasard, avec une finale de survie.'),
+      h('h2', null, 'Réglages'), h('div.opts', null, !lv && sel('Épreuves', 'rounds', [[1, '1'], [3, '3'], [5, '5']]), !lv && h('label.sel', null, h('span', null, 'Règle'), h('select', { disabled: !host, onchange: (e: Event) => set({ format: (e.target as HTMLSelectElement).value as Settings['format'] }) }, h('option', { value: 'elim', selected: s.format === 'elim' }, 'Élimination'), h('option', { value: 'points', selected: s.format === 'points' }, 'Points, sans éliminer'))), max, chk('Salon public', 'public'))] : [
+    h('h2', null, host ? 'Choisis la carte' : 'Carte'), mapPicker(v),
     h('h2', null, 'Mode de jeu'), h('div.modes', null, MODES.map(m => h('button.mode.m-' + m.id + (m.id === s.mode ? '.on' : ''), { type: 'button', disabled: !host, title: m.tagline, 'aria-pressed': String(m.id === s.mode), onclick: () => set({ mode: m.id }) }, h('b', null, m.name)))), h('p.desc', null, mode.desc),
-    h('h2', null, 'Réglages'), h('div.opts', null, !mode.rush && sel('Chasse', 'duration', R.DURATIONS.map(d => [d, `${d / 60} min`.replace('.', ',')])), sel('Cachette', 'hide', R.HIDE_TIMES.map(d => [d, `${d} s`])), !mode.oneHunter && sel('Fouineurs', 'hunters', [[0, 'Auto'], [1, '1'], [2, '2'], [3, '3'], [4, '4']]), sel('Joueurs max', 'max', Array.from({ length: 11 }, (_, i) => [i + 2, String(i + 2)] as [number, string]).filter(([o]) => o >= n)), !mode.events && chk('Événements aléatoires', 'events'), chk('Salon public', 'public')),
+    h('h2', null, 'Réglages'), h('div.opts', null, !mode.rush && sel('Chasse', 'duration', R.DURATIONS.map(d => [d, `${d / 60} min`.replace('.', ',')])), sel('Cachette', 'hide', R.HIDE_TIMES.map(d => [d, `${d} s`])), !mode.oneHunter && sel('Fouineurs', 'hunters', [[0, 'Auto'], [1, '1'], [2, '2'], [3, '3'], [4, '4']]), max, !mode.events && chk('Événements aléatoires', 'events'), chk('Salon public', 'public'))],
     h('h2', null, `Joueurs ${n}/${s.max}`), h('ul.players', null, v.players.map(p => h('li' + (p.online ? '' : '.off'), null, h('i', { style: `--c:${R.COLORS[p.look.color]}` }), h('b', null, p.name), h('small', null, [p.id === v.host && 'hôte', p.id === v.you && 'toi', `niv. ${p.level}`, p.wins > 0 && `${p.wins} victoire${p.wins > 1 ? 's' : ''}`, !p.online && 'déconnecté'].filter(Boolean).join(' · ')), host && p.id !== v.you && h('button.x', { type: 'button', 'aria-label': `Retirer ${p.name}`, title: 'Retirer du salon', onclick: () => net.send('kick', p.id) }, '✕')))),
-    h('footer', null, host ? btn(n === 1 ? `Visiter : ${mapName(v)}` : `Lancer : ${mapName(v)}`, 'red.big', () => { net.send('start'); grab(canvas); }) : h('p.wait', null, `${v.players.find(p => p.id === v.host)?.name ?? 'L’hôte'} va lancer la partie…`),
-      h('p.note', null, n === 1 ? 'Seul, tu peux explorer et t’entraîner. Dès 2 joueurs la partie est une vraie manche ; à partir de 5, c’est là que ça devient drôle.' : `${nh} Fouineur${nh > 1 ? 's' : ''} contre ${n - nh} Bidule${n - nh > 1 ? 's' : ''}.`),
+    h('footer', null, host ? btn(n === 1 ? `${isRace ? 'M’entraîner' : 'Visiter'} : ${go}` : `Lancer : ${go}`, 'red.big', () => { net.send('start'); grab(canvas); }) : h('p.wait', null, `${v.players.find(p => p.id === v.host)?.name ?? 'L’hôte'} va lancer la partie…`),
+      h('p.note', null, isRace ? (n === 1 ? 'Seul, tu t’entraînes sans être éliminé. Dès 2 joueurs, il y a un gagnant.' : `${n} coureurs au départ.`) : n === 1 ? 'Seul, tu peux explorer et t’entraîner. Dès 2 joueurs la partie est une vraie manche ; à partir de 5, c’est là que ça devient drôle.' : `${nh} Fouineur${nh > 1 ? 's' : ''} contre ${n - nh} Bidule${n - nh > 1 ? 's' : ''}.`),
       h('div.pair', null, btn('Mon personnage', 'plain', () => customPanel(() => net.send('look', net.hello()))), btn('Paramètres', 'plain', () => settingsPanel(() => game.stage.setQuality(profile.opt.low))), btn('Comment jouer', 'plain', helpPanel)))));
   els.screen.querySelector('.lobby')!.scrollTop = scroll; if (focused >= 0) (els.screen.querySelectorAll('button,select,input')[focused] as HTMLElement)?.focus({ preventScroll: true });
 }
-function quit() { net.leave(); st = null; game.st = null; results = null; pause = false; leaveLock(); closePanel(); fill(els.log); screen(); }
+function quit() { net.leave(); race.leave(); st = null; game.st = null; results = null; pause = false; leaveLock(); closePanel(); fill(els.log); screen(); }
 
 // ───────── Résultats ─────────
 function resultScreen(v: RoomView) {
   game.setMenu(v.players); const { r, gain } = results!, me = r.rows.find(x => x.id === v.you), host = v.host === v.you, l = levelOf(profile.xp);
   const again = results!.seen2; results!.seen2 = true; const top = els.screen.querySelector('.results')?.scrollTop ?? 0;
-  fill(els.screen, h('div.results.' + (again ? 'still.' : '') + (me ? (me.won ? 'win' : 'loss') : 'win'), null, h('h1', null, me ? (me.won ? 'Victoire !' : 'Défaite…') : 'Fin de manche'), h('p.tag', null, r.title),
+  fill(els.screen, h('div.results.' + (again ? 'still.' : '') + (me ? (me.won ? 'win' : 'loss') : 'win'), null, h('h1', null, me ? (me.won ? 'Victoire !' : r.winner === 'race' ? 'Pas cette fois !' : 'Défaite…') : 'Fin de manche'), h('p.tag', null, r.title),
     gain && h('div.lvl', null, h('b', null, `+${gain.xp} XP`), h('div.bar', null, h('i', { style: `width:${(100 * l.into) / l.need}%` })), h('span', null, gain.to > gain.from ? `Niveau ${gain.to} atteint !` : `Niveau ${l.level}`)), gain && gain.unlocked.length > 0 && h('p.unlock', null, `Débloqué : ${gain.unlocked.join(', ')}`),
-    h('ol.rows', null, r.rows.map((x, i) => h('li' + (x.id === v.you ? '.me' : ''), { style: `--c:${R.COLORS[x.look.color]};--d:${i * 70}ms` }, h('i'), h('div', null, h('b', null, x.name), h('em', null, x.award)), h('span.' + x.role, null, x.role === 'prop' ? 'Bidule' : 'Fouineur'), h('span.d', null, x.role === 'prop' ? `${x.survived} s cachés` : `${x.finds} trouvé${x.finds > 1 ? 's' : ''}`), h('span.xp', null, `+${x.xp}`)))),
-    host && h('h2', null, 'Prochaine carte'), host && mapPicker(v),
-    h('div.pair', null, host ? btn(`Rejouer : ${mapName(v)}`, 'red.big', () => { net.send('start'); grab(canvas); }) : h('p.wait', null, 'En attente de l’hôte pour rejouer…'), btn('Retour au salon', 'yellow', () => { results = null; screen(); }))));
+    h('ol.rows', null, r.rows.map((x, i) => h('li' + (x.id === v.you ? '.me' : ''), { style: `--c:${R.COLORS[x.look.color]};--d:${i * 70}ms` }, h('i'), h('div', null, h('b', null, x.name), h('em', null, x.award)), h('span.' + x.role, null, x.label ?? (x.role === 'prop' ? 'Bidule' : 'Fouineur')), h('span.d', null, x.detail ?? (x.role === 'prop' ? `${x.survived} s cachés` : `${x.finds} trouvé${x.finds > 1 ? 's' : ''}`)), h('span.xp', null, `+${x.xp}`)))),
+    host && h('h2', null, v.settings.game === 'race' ? 'Prochaine épreuve' : 'Prochaine carte'), host && (v.settings.game === 'race' ? levelPicker(v) : mapPicker(v)),
+    h('div.pair', null, host ? btn(`Rejouer : ${v.settings.game === 'race' ? LEVELS.find(l => l.id === v.settings.level)?.name ?? 'Tournoi' : mapName(v)}`, 'red.big', () => { net.send('start'); grab(canvas); }) : h('p.wait', null, 'En attente de l’hôte pour rejouer…'), btn('Retour au salon', 'yellow', () => { results = null; screen(); }))));
   els.screen.querySelector('.results')!.scrollTop = top;
 }
 
@@ -137,6 +151,7 @@ function onState(was: string | undefined, first: boolean) {
   const v = st!;
   if (v.phase === 'lobby') { if (was && was !== 'lobby') { leaveLock(); pause = false; lastTeam = ''; els.banner.classList.remove('on'); } if (results && !results.seen) results.seen = true; screen(); drawPause(); return; }
   if (was === 'lobby' || first) { results = null; closePanel(); fill(els.feed); screen(); pause = false; if (!document.pointerLockElement) grab(canvas); }
+  if (v.race) { raceState(v); drawPause(); return; }
   const me = v.players.find(p => p.id === v.you), team = v.phase + (me?.role ?? '') + v.solo;
   if (team !== lastTeam && me) {
     if (v.phase === 'hide' && !v.solo) banner(me.role === 'hunter' ? 'Tu es Fouineur' : 'Tu es un Bidule', me.role === 'hunter' ? 'Ferme les yeux, ils se cachent.' : v.me.agent ? 'Et tu es AGENT DOUBLE : 3 leurres et une fausse mort.' : modeById(v.settings.mode).roulette ? 'Le hasard choisit ta forme. Trouve où la cacher !' : 'Trouve un objet, vise-le, deviens-le !', 4200);
@@ -147,25 +162,34 @@ function onState(was: string | undefined, first: boolean) {
   }
   drawPause();
 }
-function leaveLock() { if (document.pointerLockElement) document.exitPointerLock(); game.locked = false; keys.clear(); }
+/** Annonces de la Culbute : épreuve, qualification, élimination. */
+let lastStage = '';
+function raceState(v: RoomView) {
+  const r = v.race!, key = `${r.t0}${r.stage}`, l = levelById(r.level); if (key === lastStage) return; lastStage = key;
+  if (r.stage === 'intro') banner(l.name, l.tagline, 3600);
+  if (r.stage === 'outro' && !v.solo) { const ok = r.done.includes(v.you), last = r.round >= r.rounds, joined = ok || r.out.includes(v.you); if (!joined) return; if (r.format === 'points') { const i = r.done.indexOf(v.you); banner(i === 0 ? 'PREMIER !' : `${i + 1}e place`, last ? 'Place au classement final.' : 'Épreuve suivante dans un instant.', 3800); } else banner(ok ? (last || r.done.length === 1 ? 'GAGNÉ !' : 'QUALIFIÉ !') : 'ÉLIMINÉ !', ok ? (last ? 'La couronne est à toi.' : 'Épreuve suivante dans un instant.') : 'Regarde les autres tomber, ça console.', 3800); ok ? sfx.go() : sfx.lose(); }
+  else if (r.stage === 'outro') banner(r.done.length || l.kind === 'last' ? 'Terminé !' : 'Temps écoulé', '', 2600);
+}
+function leaveLock() { if (document.pointerLockElement) document.exitPointerLock(); game.locked = race.locked = false; keys.clear(); }
 function drawPause() {
   const v = st, inGame = !!v && v.phase !== 'lobby', show = inGame && !chatOpen && (pause || !game.locked) && !panelOpen(); els.pause.hidden = !show; if (!show) return;
   const me = v!.players.find(p => p.id === v!.you);
-  keyed(els.pause, [v!.solo, me?.role, v!.host === v!.you, pause].join(), () => [h('section.card', null, h('h2', null, pause ? 'Pause' : 'Prêt ?'), h('p.note', null, pause ? 'La partie continue pendant ce temps.' : 'Clique pour prendre le contrôle de la souris.'), btn(pause ? 'Reprendre' : 'C’est parti', 'red.big', () => { pause = false; grab(canvas); if (fallbackMouse) setLock(true); }), v!.solo && btn(me?.role === 'prop' ? 'Passer Fouineur' : 'Passer Bidule', 'mint', () => { net.send('swap'); grab(canvas); }),
-    h('div.pair', null, btn('Paramètres', 'plain', () => { settingsPanel(() => game.stage.setQuality(profile.opt.low), drawPause); drawPause(); }), v!.host === v!.you && btn(v!.solo ? 'Retour au salon' : 'Arrêter la manche', 'plain', () => net.send('stop')), btn('Quitter', 'plain', quit)), controls(me?.role === 'none' ? undefined : me?.role))]);
+  keyed(els.pause, [v!.solo, me?.role, v!.host === v!.you, pause, !!v!.race].join(), () => [h('section.card', null, h('h2', null, pause ? 'Pause' : 'Prêt ?'), h('p.note', null, pause ? 'La partie continue pendant ce temps.' : 'Clique pour prendre le contrôle de la souris.'), btn(pause ? 'Reprendre' : 'C’est parti', 'red.big', () => { pause = false; grab(canvas); if (fallbackMouse) setLock(true); }), v!.solo && !v!.race && btn(me?.role === 'prop' ? 'Passer Fouineur' : 'Passer Bidule', 'mint', () => { net.send('swap'); grab(canvas); }),
+    h('div.pair', null, btn('Paramètres', 'plain', () => { settingsPanel(() => game.stage.setQuality(profile.opt.low), drawPause); drawPause(); }), v!.host === v!.you && btn(v!.solo ? 'Retour au salon' : 'Arrêter la manche', 'plain', () => net.send('stop')), btn('Quitter', 'plain', quit)), v!.race ? raceControls() : controls(me?.role === 'none' ? undefined : me?.role))]);
 }
-function setLock(on: boolean) { const was = game.locked; game.locked = on; if (on) pause = false; else { keys.clear(); if (was && !chatOpen) pause = true; } drawPause(); }
+function setLock(on: boolean) { const was = game.locked; game.locked = race.locked = on; if (on) pause = false; else { keys.clear(); if (was && !chatOpen) pause = true; } drawPause(); }
 
 // ───────── Commandes ─────────
 const inGame = () => !!st && st.phase !== 'lobby';
 setupInput(canvas, {
-  active: () => inGame() && !chatOpen, look: (x, y) => { if (game.locked) game.look(x, y); }, fire: () => { if (game.locked) game.fire(); }, wheel: d => game.wheel(d), lock: setLock,
+  active: () => inGame() && !chatOpen, look: (x, y) => { if (game.locked) racing() ? race.look(x, y) : game.look(x, y); }, fire: () => { if (game.locked) racing() ? race.fire() : game.fire(); }, wheel: d => { if (!racing()) game.wheel(d); }, lock: setLock,
   key(c) {
     if (!st || panelOpen()) return;
     if (c === 'Enter' && (inGame() || document.activeElement === document.body)) { openChat(); return; }
     if (/^Digit[1-4]$/.test(c)) { net.send('emote', Number(c[5]) - 1); return; }
     if (!inGame() || !game.locked) { if (c === 'Escape' && fallbackMouse && inGame()) setLock(false); return; }
     if (c === 'Escape' && fallbackMouse) return setLock(false);
+    if (racing()) { if (c === 'KeyE' || c === 'ShiftLeft') race.doDive(); return; }
     const prop = game.me?.role === 'prop';
     if (c === 'KeyE') game.use();
     if (c === 'KeyF') { if (prop && game.me!.form === 'blob') hint('Transforme-toi d’abord : le leurre copie ta forme.', 'info'); else net.send('ability', prop ? 'decoy' : 'sonar'); }
@@ -181,8 +205,21 @@ els.say.onfocus = () => { chatOpen = inGame(); if (chatOpen) document.body.class
 // ───────── HUD ─────────
 let lastSec = -1;
 const WAITS = ['On ne regarde pas entre ses doigts.', 'Quelqu’un vient de devenir une éponge. Tu ne sauras pas qui.', 'Compte jusqu’à… enfin, ça compte tout seul.', 'Prépare ta ventouse.', 'Tu entends ? Non ? C’est normal, ils se cachent.'];
+function raceHud(v: RoomView) {
+  const r = v.race!, now = net.now(), l = levelById(r.level), run = race.running, left = Math.max(0, Math.ceil((r.until - now) / 1000)), play = r.stage === 'play', all = r.playing.length;
+  els.blind.hidden = els.hp.hidden = els.cross.hidden = true; els.arrows.replaceChildren();
+  if (left !== lastSec) { lastSec = left; if (play && left <= 10 && left > 0) sfx.tick(); }
+  const mmss = play ? `${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}` : r.stage === 'outro' ? 'Fini !' : l.name;
+  keyed(els.time, mmss + r.round + r.stage, () => [h('b' + (play && left <= 15 ? '.hot' : ''), null, mmss), h('span', null, r.rounds > 1 ? `Épreuve ${r.round}/${r.rounds}` : l.kind === 'race' ? 'Course' : 'Survie')]);
+  const inf = v.solo ? '' : l.kind === 'race' ? `${r.done.length}/${r.target} ${r.format === 'points' ? 'arrivés' : r.target > 1 ? 'qualifiés' : 'à l’arrivée'}` : `${all} debout${r.format === 'elim' ? `, ${r.target} à garder` : ''}`;
+  keyed(els.team, inf + run + r.stage + r.done.includes(v.you), () => [h('b.prop', null, run ? 'En course' : r.done.includes(v.you) ? 'Arrivé' : r.out.includes(v.you) ? 'Tombé' : 'Spectateur'), inf && h('span', null, inf)]);
+  const sp = run ? '' : race.spectating ? `Tu suis ${race.spectating}. Clic : joueur suivant` : ''; if (els.prompt.textContent !== sp) els.prompt.textContent = sp; els.prompt.classList.toggle('on', !!sp);
+  els.abil.hidden = !run; if (run) { keyed(els.abil, 'race' + v.solo, () => [h('div.ab', null, h('kbd', null, keyName('KeyE')), h('span', null, 'Plonger')), !v.solo && h('div.ab', { id: 'ab-push' }, h('kbd', null, 'Clic'), h('span', null, 'Pousser'), h('i'))]); const e = document.getElementById('ab-push'); if (e) { const c = Math.max(0, race.pushAt - performance.now()) / (RUN.pushCd * 1000); e.classList.toggle('off', c > 0); (e.lastChild as HTMLElement).style.transform = `scaleX(${c})`; } }
+  els.board.hidden = !keys.has('Tab'); if (!els.board.hidden) { const pt = new Map(r.points); keyed(els.board, JSON.stringify([r.points, r.done, r.out, v.players.length]) + net.ping, () => [h('h2', null, `Salon ${v.code}`), h('ul', null, [...v.players].sort((a, b) => (pt.get(b.id) ?? 0) - (pt.get(a.id) ?? 0)).map(p => h('li' + (r.out.includes(p.id) ? '.out' : ''), null, h('i', { style: `--c:${R.COLORS[p.look.color]}` }), h('b', null, p.name), h('span', null, r.format === 'points' ? `${pt.get(p.id) ?? 0} pts` : r.out.includes(p.id) ? 'Éliminé' : r.done.includes(p.id) ? 'Qualifié' : r.playing.includes(p.id) ? 'En course' : 'Spectateur')))), h('p.note', null, `Latence : ${net.ping} ms`)]); }
+}
 function hud() {
   const v = st; if (!v || v.phase === 'lobby') { els.blind.hidden = true; return; }
+  if (v.race) return raceHud(v);
   const now = net.now(), me = game.me, role = me?.role ?? 'none', left = Math.max(0, Math.ceil((v.endsAt - now) / 1000)), alive = v.players.filter(p => p.role === 'prop' && p.alive).length, blind = game.blind, wait = Math.max(0, Math.ceil(((v.phase === 'hide' ? v.endsAt : v.blindUntil) - now) / 1000));
   if (left !== lastSec) { lastSec = left; if (left <= 10 && left > 0 && !v.solo && v.phase !== 'end') sfx.tick(); }
   const mmss = `${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}`, ev = eventById(v.event?.id), wave = v.phase === 'hunt' && now < v.blindUntil;
@@ -203,6 +240,6 @@ function hud() {
   els.board.hidden = !keys.has('Tab'); if (!els.board.hidden) keyed(els.board, JSON.stringify(v.players) + net.ping, () => [h('h2', null, `Salon ${v.code}`), h('ul', null, v.players.map(p => h('li' + (p.alive ? '' : '.out'), null, h('i', { style: `--c:${R.COLORS[p.look.color]}` }), h('b', null, p.name), h('span.' + p.role, null, p.role === 'prop' ? (p.alive ? 'Bidule' : 'Trouvé') : p.role === 'hunter' ? 'Fouineur' : 'Spectateur')))), h('p.note', null, `Latence : ${net.ping} ms`)]);
 }
 
-function loop() { requestAnimationFrame(loop); game.frame(); hud(); }
+function loop() { requestAnimationFrame(loop); if (racing()) race.frame(); else game.frame(); hud(); }
 void document.fonts.load('40px "Bagel Fat One"').finally(() => { if (session.room) toast('Reprise de ta partie…'); screen(); loop(); });
-if (import.meta.env.DEV || params.has('debug')) (window as any).__game = { game, net, get st() { return st; }, setLock, moveKeys };
+if (import.meta.env.DEV || params.has('debug')) (window as any).__game = { game, race, net, get st() { return st; }, setLock, moveKeys };

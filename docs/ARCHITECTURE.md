@@ -8,13 +8,16 @@ shared/            code commun au client et au serveur
   physics.ts       collisions, sauts, rayons
   world.ts         génère le décor d'une manche à partir d'une graine
   protocol.ts      messages échangés
-  maps/            cartes
+  maps/            cartes du Prop Hunt (et leurs meubles, voir builder.ts)
+  race/            La Grande Culbute : engine.ts (obstacles), levels.ts (épreuves)
 server/
   app.ts           HTTP, connexions, recherche de salon, limite de débit
   room.ts          un salon : rôles, chrono, vérifications, tirs, victoire
+  race.ts          tournoi de la Culbute : épreuves, chutes, arrivées, qualifications
   jokes.ts         messages d'élimination et titres de fin de partie
 client/src/
   game.ts          simulation locale, caméra, interpolation
+  race.ts          la même chose pour la Culbute
   net.ts           connexion, reprise, horloge commune
   gfx/             rendu toon, personnages, particules, carte
   main.ts          écrans et affichage en jeu
@@ -32,6 +35,8 @@ tests/             carte, physique, parties complètes à plusieurs clients
 4. **Décor** : seule une graine est transmise, et chaque machine reconstruit le même décor.
 5. **Secret** : quand les Fouineurs ont les yeux bandés, le serveur ne leur envoie ni position, ni forme, ni bruit de Bidule.
 6. **Déconnexion** : la place est gardée 45 s. Le jeton est propre à l'onglet et survit à un rechargement. Si l'hôte part, le plus ancien joueur le remplace.
+
+7. **Culbute** : les obstacles sont des fonctions du temps. Toutes les machines partagent l'horloge du serveur et voient donc la même barre au même endroit. Chaque joueur calcule ses propres chocs ; le serveur vérifie la vitesse, les murs, les portes, l'ordre des points de passage et l'arrivée.
 
 ## Limites connues
 

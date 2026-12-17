@@ -5,13 +5,15 @@ import * as R from '../shared/rules.ts';
 import { EVENTS, eventById, modeById, MODES, type ModeDef } from '../shared/modes.ts';
 import { MAPS, mapById } from '../shared/maps/index.ts';
 import { PROPS } from '../shared/props.ts';
-import { fits, hits, rayForm, unstick } from '../shared/physics.ts';
+import { fits, hits, overflow, placeBig, rayForm, unstick } from '../shared/physics.ts';
 import { buildWorld, castWorld, type World } from '../shared/world.ts';
 import type { Fx, Look, Phase, Results, Role, RoomView, Settings, SnapRow } from '../shared/protocol.ts';
+import { LEVELS } from '../shared/race/levels.ts';
+import { RaceRun, type RaceTimings } from './race.ts';
 import { awards, emptyStats, foundText, type Stats } from './jokes.ts';
 
-export interface RoomTimings { hide: number | null; duration: number | null; end: number; grace: number; emptyTtl: number; /** accélère les vagues, événements et déblocages (tests) */ speed: number }
-const DEFAULTS: RoomTimings = { hide: null, duration: null, end: 4, grace: R.RECONNECT_GRACE, emptyTtl: 60, speed: 1 };
+export interface RoomTimings { hide: number | null; duration: number | null; end: number; grace: number; emptyTtl: number; /** accélère les vagues, événements et déblocages (tests) */ speed: number; race: RaceTimings }
+const DEFAULTS: RoomTimings = { hide: null, duration: null, end: 4, grace: R.RECONNECT_GRACE, emptyTtl: 60, speed: 1, race: { intro: 6, outro: 6, time: null } };
 
 interface Player {
   id: number; token: string; sock: Socket | null; name: string; look: Look; level: number; offAt: number; joinedAt: number;
@@ -29,7 +31,8 @@ const clean = (v: unknown, n: number) => [...String(v ?? '').replace(/[\p{C}\s]+
 
 export class Room {
   phase: Phase = 'lobby'; host = 0; dead = false;
-  settings: Settings = { mode: 'classic', map: MAPS[0].id, duration: 180, hide: 25, hunters: 0, max: R.MAX_PLAYERS, events: false, public: false };
+  settings: Settings = { mode: 'classic', map: MAPS[0].id, duration: 180, hide: 25, hunters: 0, max: R.MAX_PLAYERS, events: false, public: false, game: 'hunt', level: 'tour', rounds: 3, format: 'elim' };
+  private race: RaceRun | null = null;
   private players: Player[] = []; private nextId = 1; private banned = new Set<string>();
   private seed = 1; private world: World; private mode: ModeDef = MODES[0];
   private endsAt = 0; private huntStart = 0; private blindUntil = 0; private nextWave = 0; private nextEvent = 0;
@@ -82,6 +85,7 @@ export class Room {
     this.players = this.players.filter(q => q !== p);
     this.say(`${p.name} est parti.`); this.dirty = true;
     if (p.id === this.host) this.newHost();
+    this.race?.gone(p);
     if (this.phase === 'hide' || this.phase === 'hunt') this.checkEnd(Date.now());
   }
   private newHost() {
@@ -99,17 +103,20 @@ export class Room {
   // ───────── Messages des joueurs ─────────
   handle(sock: Socket, ev: string, d: any) {
     const p = this.by(sock); if (!p) return;
-    const now = Date.now(), isHost = p.id === this.host, playing = this.phase === 'hide' || this.phase === 'hunt';
+    const now = Date.now(), isHost = p.id === this.host, playing = this.phase === 'hide' || this.phase === 'hunt', race = this.phase === 'race' ? this.race : null;
     switch (ev) {
       case 'look': if (this.phase === 'lobby') { this.setLook(p, d); this.dirty = true; } break;
       case 'settings': if (isHost && this.phase === 'lobby' && d) this.setSettings(d); break;
       case 'start': if (isHost && this.phase === 'lobby') this.start(now); break;
-      case 'stop': if (isHost && playing) { this.say('L’hôte a arrêté la manche.'); this.toLobby(); } break;
+      case 'stop': if (isHost && (playing || race)) { this.say('L’hôte a arrêté la manche.'); this.toLobby(); } break;
       case 'swap': if (this.solo && playing) { this.setRole(p, p.role === 'prop' ? 'hunter' : 'prop', now); this.dirty = true; } break;
       case 'kick': { const t = this.players.find(q => q.id === d); if (isHost && t && t !== p) { this.banned.add(t.token); t.sock?.emit('kicked'); t.sock?.leave(this.code); this.drop(t); } break; }
       case 'chat': this.chat(p, d, now); break;
       case 'emote': if (num(d) && now - p.lastEmote > 900 && (this.phase === 'lobby' || p.alive)) { p.lastEmote = now; this.fxSeen(p, { k: 'emote', id: p.id, n: clampInt(d, 0, R.EMOTES.length - 1) }); } break;
-      case 'move': if (playing && p.alive) this.move(p, d, now); break;
+      case 'push': race?.push(p, now); break;
+      case 'dive': race?.dive(p); break;
+      case 'touch': race?.touch(p, d); break;
+      case 'move': if (race) race.move(p, d, now); else if (playing && p.alive) this.move(p, d, now); break;
       case 'shoot': if (this.phase === 'hunt') this.shoot(p, d, now); break;
       case 'transform': if (playing) this.transform(p, d, now); break;
       case 'ability': if (playing) this.ability(p, d, now); break;
@@ -125,6 +132,10 @@ export class Room {
     if (R.HIDE_TIMES.includes(d.hide)) s.hide = d.hide;
     if (num(d.hunters)) s.hunters = clampInt(d.hunters, 0, 4);
     if (num(d.max)) s.max = Math.max(this.players.length, clampInt(d.max, 2, R.MAX_PLAYERS));
+    if (d.game === 'hunt' || d.game === 'race') s.game = d.game;
+    if (d.level === 'tour' || LEVELS.some(l => l.id === d.level)) s.level = d.level;
+    if ([1, 3, 5].includes(d.rounds)) s.rounds = d.rounds;
+    if (d.format === 'elim' || d.format === 'points') s.format = d.format;
     if (typeof d.events === 'boolean') s.events = d.events;
     if (typeof d.public === 'boolean') s.public = d.public;
     this.dirty = true;
@@ -134,7 +145,7 @@ export class Room {
     if (!text || now - p.lastChat < 400) return;
     p.lastChat = now;
     // En manche, on parle à son camp ; les éliminés n'entendent et ne parlent qu'entre eux (pas de triche).
-    const chan = (q: Player) => this.phase === 'lobby' || this.phase === 'end' ? 'tous' : !q.alive && !q.reviveAt ? 'fantômes' : q.role === 'hunter' ? 'fouineurs' : 'bidules';
+    const chan = (q: Player) => this.phase === 'lobby' || this.phase === 'end' || this.phase === 'race' ? 'tous' : !q.alive && !q.reviveAt ? 'fantômes' : q.role === 'hunter' ? 'fouineurs' : 'bidules';
     const c = chan(p);
     for (const q of this.players) if (chan(q) === c) q.sock?.emit('chat', { from: p.name, color: p.look.color, text, chan: c });
   }
@@ -143,6 +154,7 @@ export class Room {
   private start(now: number) {
     for (const p of [...this.players]) if (!p.sock) this.drop(p);
     if (!this.players.length) return;
+    if (this.settings.game === 'race') return this.startRace(now);
     this.mode = modeById(this.settings.mode); this.seed = Math.floor(Math.random() * 2 ** 31);
     this.world = buildWorld(mapById(this.settings.map), this.seed, this.mode.kinds);
     this.decoys = []; this.toggles.clear(); this.event = null; this.lastEvents = []; this.blindUntil = 0;
@@ -166,6 +178,12 @@ export class Room {
     this.endsAt = now + (this.solo ? 0 : this.tm.hide ?? this.settings.hide) * 1000;
     this.dirty = true;
   }
+  private startRace(now: number) {
+    this.decoys = []; this.toggles.clear(); this.event = null; this.blindUntil = 0; this.solo = this.players.length === 1; this.phase = 'race';
+    for (const p of this.players) { p.st = emptyStats(); p.reviveAt = 0; p.koUntil = 0; p.form = 'blob'; p.hp = 0; p.agent = p.spare = false; p.alive = false; }
+    this.race = new RaceRun({ players: () => this.players, correct: p => this.correct(p as Player), fx: f => this.fx(f), say: t => this.say(t), changed: () => { this.dirty = true; }, finish: r => { this.io.to(this.code).emit('results', r); this.toLobby(); } }, { ...this.settings }, this.tm.race, now);
+    this.dirty = true;
+  }
   private hunterSpot(i: number): [number, number, number] { const [x, y, z] = this.world.map.hunterSpawn; return [x + ((i % 4) - 1.5) * 1.3, y, z + Math.floor(i / 4) * 1.3]; }
   private setRole(p: Player, role: Role, now: number) {
     p.role = role; p.form = 'blob'; p.alive = true; p.hp = this.maxHp(p); p.koUntil = 0; p.dashUntil = 0; p.reviveAt = 0; p.hist = []; p.groundY = p.y;
@@ -185,6 +203,7 @@ export class Room {
       for (const p of this.players) p.nextSqueak = now + (R.SQUEAK.start * (0.7 + Math.random() * 0.5)) * 1000;
       if (!this.solo) this.say('Les Fouineurs sont lâchés !');
     } else if (this.phase === 'hunt') this.hunt(now);
+    else if (this.phase === 'race') this.race?.tick(now);
     else if (this.phase === 'end' && now >= this.endsAt) this.toLobby();
     if (this.mode.roulette && (this.phase === 'hide' || this.phase === 'hunt')) for (const p of this.players) if (p.role === 'prop' && p.alive && now >= p.nextForm) this.spin(p, now);
     if (this.event && now >= this.event.until) this.endEvent();
@@ -256,7 +275,7 @@ export class Room {
     this.io.to(this.code).emit('results', res);
   }
   private toLobby() {
-    this.phase = 'lobby'; this.event = null; this.decoys = []; this.blindUntil = 0; this.solo = false; this.dirty = true;
+    this.phase = 'lobby'; this.race = null; this.event = null; this.decoys = []; this.blindUntil = 0; this.solo = false; this.dirty = true;
     for (const p of this.players) { p.role = p.firstRole = 'none'; p.alive = false; p.reviveAt = 0; p.koUntil = 0; }
   }
 
@@ -270,7 +289,7 @@ export class Room {
   private move(p: Player, d: any, now: number) {
     // d = [x, y, z, yaw, pitch, n] ; n = numéro de correction acquitté
     if (!Array.isArray(d) || d.length < 6 || !d.every(num) || d[5] !== p.corr) return;
-    const [x, y, z, yaw, pitch] = d as number[], dt = Math.min(0.5, (now - p.lastMove) / 1000), ev = eventById(this.event?.id);
+    const oy = p.yaw, [x, y, z, yaw, pitch] = d as number[], dt = Math.min(0.5, (now - p.lastMove) / 1000), ev = eventById(this.event?.id);
     p.lastMove = now; p.yaw = yaw % (Math.PI * 2); p.pitch = Math.max(-1.6, Math.min(1.6, pitch));
     const base = p.role === 'hunter' ? R.SPEED.hunter * (ev?.hunterSpeed ?? 1) : R.SPEED.prop * 1.6 * (now < p.dashUntil + 400 ? R.ABILITIES.dash.mult : 1);
     p.budget = Math.min(base * 0.7, p.budget + base * 1.15 * dt);
@@ -280,7 +299,8 @@ export class Room {
       || y > p.groundY + (12.5 ** 2) / (2 * R.GRAVITY * grav) + 1 // 12,5 = vitesse maximale d'un rebond (lit, trampoline)
       || (this.frozen(p, now) && dist > 0.6)
       || !fits(this.world.boxes, x, y + 0.06, z, Math.max(0.05, r - 0.07), h - 0.12);
-    if (bad) return this.correct(p);
+    const big = PROPS[p.form], over = p.role === 'prop' && big?.hit ? overflow(big, p.yaw, b, x, z) : 0;
+    if (bad || over > 0.3 && over > overflow(big, oy, b, p.x, p.z) + 0.01) return this.correct(p);
     p.budget -= dist; p.st.dist += dist;
     if (dist < 0.02 && this.phase === 'hunt') p.st.still += dt;
     p.x = x; p.y = y; p.z = z;
@@ -303,13 +323,18 @@ export class Room {
       if (Math.hypot(gap(p.x, b.x0, b.x1), gap(p.y + me.h / 2, b.y0, b.y1), gap(p.z, b.z0, b.z1)) > R.TRANSFORM.bigRange + me.r + 1) return;
     } else if (Math.hypot(d.x - p.x, d.y + def.h / 2 - p.y - me.h / 2, d.z - p.z) > R.TRANSFORM.range + def.r + me.r + 1) return;
     if ((p.cds.transform ?? 0) > now + 60) return;
-    const spot = unstick(this.world.boxes, p.x, p.y, p.z, def.r, def.h);
+    const spot = this.spot(p, d.type);
     if (!spot) return void p.sock?.emit('fx', { k: 'info', text: 'Pas la place ici, recule un peu.' } satisfies Fx);
     this.ready(p, 'transform', R.TRANSFORM.cooldown, now);
     this.become(p, d.type, spot);
   }
+  private spot(p: Player, type: string) {
+    const d = PROPS[type], m = this.world.map;
+    return d.hit ? placeBig(d, this.world.boxes, m.solids.filter((_, i) => m.itemOf[i] < 0), m.bounds, p.x, p.y, p.z) : unstick(this.world.boxes, p.x, p.y, p.z, d.r, d.h);
+  }
   private become(p: Player, type: string, spot: { x: number; y: number; z: number }) {
     const ratio = p.hp / this.maxHp(p);
+    if (PROPS[type].hit && !PROPS[p.form]?.hit) p.yaw = 0;
     p.form = type; p.hp = Math.max(1, Math.round(ratio * PROPS[type].hp)); p.st.transforms++; this.dirty = true;
     Object.assign(p, spot); this.correct(p, true);
     this.fxSeen(p, { k: 'form', id: p.id, type });
@@ -319,7 +344,7 @@ export class Room {
     p.nextForm = now + this.mode.roulette! * 1000; this.dirty = true;
     const giant = Math.random() < 0.3 ? this.world.map.items.map(q => q.id) : [];
     const types = giant.length ? giant.sort(() => Math.random() - 0.5) : [...new Set(this.world.decor.map(d => d.type))].filter(t => t !== p.form).sort(() => Math.random() - 0.5);
-    for (const t of types) { const spot = unstick(this.world.boxes, p.x, p.y, p.z, PROPS[t].r, PROPS[t].h); if (spot) return this.become(p, t, spot); }
+    for (const t of types) { const spot = this.spot(p, t); if (spot) return this.become(p, t, spot); }
   }
   private ability(p: Player, name: any, now: number) {
     if (!p.alive || this.frozen(p, now)) return;
@@ -432,7 +457,7 @@ export class Room {
       players: this.players.map(q => ({ id: q.id, name: q.name, look: q.look, level: q.level, role: q.reviveAt ? 'hunter' : q.role, alive: q.alive, ko: now < q.koUntil, form: blind && q.role === 'prop' ? 'blob' : q.form, online: !!q.sock, wins: q.wins })),
       decoys: blind ? [] : this.decoys.map(({ id, type, x, y, z, yaw }) => ({ id, type, x, y, z, yaw })),
       me: { hp: p.hp, max: this.maxHp(p), cds: p.cds, koUntil: p.koUntil, dashUntil: p.dashUntil, unlocked: this.unlocked(now), agent: p.agent, spare: p.spare, nextForm: this.mode.roulette ? p.nextForm : 0 },
-      toggles: [...this.toggles.keys()],
+      toggles: [...this.toggles.keys()], race: this.race?.view() ?? null,
     };
   }
 }

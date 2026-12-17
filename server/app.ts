@@ -73,7 +73,7 @@ export function createGameServer(opts: { origins?: string[]; timings?: Partial<R
     }));
     on('leave', () => { room?.leave(sock, true); room = null; });
     on('time', (ack) => { if (typeof ack === 'function') ack(Date.now()); });
-    for (const ev of ['look', 'settings', 'start', 'chat', 'move', 'shoot', 'transform', 'ability', 'emote', 'taunt', 'interact', 'swap', 'kick', 'stop'] as const)
+    for (const ev of ['look', 'settings', 'start', 'chat', 'move', 'shoot', 'transform', 'ability', 'emote', 'taunt', 'interact', 'swap', 'kick', 'stop', 'push', 'dive', 'touch'] as const)
       on(ev, (data) => room?.handle(sock, ev, data));
     sock.on('disconnect', () => { room?.leave(sock, false); room = null; });
   });

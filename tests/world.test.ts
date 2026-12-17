@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { buildWorld, rng } from '../shared/world.ts';
 import { MAPS } from '../shared/maps/index.ts';
 import { PROPS } from '../shared/props.ts';
-import { fits, hits, rayForm, stepBody, unstick, type Body } from '../shared/physics.ts';
+import { fits, hits, overflow, placeBig, rayForm, stepBody, unstick, type Body } from '../shared/physics.ts';
 import { BLOB, GRAVITY, JUMP_V } from '../shared/rules.ts';
 
 for (const map of MAPS) {
@@ -96,4 +96,10 @@ test('tir sur un meuble : les boîtes tournent avec lui et on tire entre les pie
   const t = Object.values(PROPS).find(p => p.name === 'Table à manger')!;
   assert.ok(rayForm(t, 0, 0, 0, 0, 0, 6, 20, 0, 0, -1) < 20); assert.equal(rayForm(t, 0, 0, 0, 0, 0, 2, 20, 0, 0, -1), Infinity);
   const a = rayForm(t, 0, 0, 0, 0, 0, 6, 20, 0, 0, -1), b = rayForm(t, 0, 0, 0, Math.PI / 2, 0, 6, 20, 0, 0, -1); assert.ok(Math.abs(a - 16) < 0.01 && Math.abs(b - 13) < 0.01, `${a} ${b}`);
+});
+
+test('meuble géant : placé entièrement dans la carte, sans traverser un mur', () => {
+  let placed = 0;
+  for (const map of MAPS) { const w = buildWorld(map, 4), walls = map.solids.filter((_, i) => map.itemOf[i] < 0); for (const it of map.items) for (const s of [...map.propSpawns, [map.bounds.x0 + 3, 0, map.bounds.z0 + 3]]) { if (!fits(w.boxes, s[0], s[1] + 0.01, s[2], 0.42, 1.1)) continue; const p = placeBig(PROPS[it.id], w.boxes, walls, map.bounds, s[0], s[1], s[2]); if (!p) continue; placed++; assert.ok(overflow(PROPS[it.id], 0, map.bounds, p.x, p.z) <= 0); assert.ok(fits(w.boxes, p.x, p.y + 0.01, p.z, PROPS[it.id].r, PROPS[it.id].h)); } }
+  assert.ok(placed > 1500, String(placed));
 });

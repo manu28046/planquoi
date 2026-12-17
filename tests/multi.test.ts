@@ -259,3 +259,46 @@ async function walk(b: Bot, pts: [number, number][]) {
     await sleep(80); assert.equal(b.corrections, c0, 'marche sans correction');
   }
 }
+
+// ───────── La Grande Culbute ─────────
+const RACE = { intro: 0.2, outro: 0.2, time: null };
+test('culbute : course à 5, portes vérifiées par le serveur, arrivée, qualifiés et éliminés', async t => {
+  const { bots } = await setup(t, 5, { race: { ...RACE, time: 170 } }, { game: 'race', level: 'portes', rounds: 1, format: 'elim' });
+  bots[0].s.emit('start'); await until(() => bots.every(b => b.st.race?.stage === 'play'), 'départ');
+  assert.equal(bots[0].st.race!.target, 1); assert.ok(bots.every(b => b.me.role === 'runner' && b.me.alive));
+  const { levelById } = await import('../shared/race/levels.ts'), L = levelById('portes'), b = bots[2], c0 = b.corrections;
+  const go = async (x: number, z: number) => { for (let n = 0; n < 400; n++) { const dx = x - b.pos[0], dz = z - b.pos[2], d = Math.hypot(dx, dz), k = Math.min(1, 0.45 / d); b.move(b.pos[0] + dx * k, 0, b.pos[2] + dz * k); await sleep(48); if (d < 0.46) return; } };
+  for (let row = 0; row < 6; row++) {
+    const ds = L.doors.map((d, i) => ({ ...d, i })).filter(d => d.row === row); let open = false;
+    for (const d of ds) { const x = (d.box.x0 + d.box.x1) / 2; await go(x, d.box.z1 + 0.9); b.s.emit('touch', d.i); await sleep(70); if (b.st.race!.doors.includes(d.i)) { await go(x, d.box.z0 - 1.4); open = true; break; } }
+    assert.ok(open, 'une porte s’ouvre dans la rangée ' + row);
+  }
+  assert.equal(b.corrections, c0, 'aucune correction'); await go(0, -92); await until(() => bots.every(q => q.res), 'résultats');
+  assert.equal(b.res!.winner, 'race'); assert.deepEqual(b.res!.rows.filter(r => r.won).map(r => r.id), [b.st.you]); assert.ok(b.res!.rows[0].xp > 60);
+  await until(() => bots.every(q => q.st.phase === 'lobby' && !q.st.race), 'retour au salon');
+});
+
+test('culbute : triche refusée (téléportation à l’arrivée), chute renvoyée au départ', async t => {
+  const { bots } = await setup(t, 2, { race: RACE }, { game: 'race', level: 'petitdej', rounds: 1 }); bots[0].s.emit('start'); await until(() => bots.every(b => b.st.race?.stage === 'play'), 'départ');
+  const b = bots[0]; let c = b.corrections; b.move(0, 8, -138); await until(() => b.corrections > c, 'refusé'); c = b.corrections;
+  for (let i = 0; i < 40 && b.corrections === c; i++) { b.move(Math.min(b.pos[0] + 0.5, 9.5), b.pos[0] > 9.2 ? b.pos[1] - 0.6 : 0, b.pos[2]); await sleep(50); }
+  assert.ok(b.fx.some(f => f.k === 'splash' && !f.out)); assert.ok(Math.abs(b.pos[1]) < 0.01 && b.me.alive);
+});
+
+test('culbute : survie, le dernier debout gagne ; tournoi à points jusqu’au bout', async t => {
+  const { bots } = await setup(t, 3, { race: { ...RACE, time: 5 } }, { game: 'race', level: 'balai', rounds: 1, format: 'elim' });
+  bots[0].s.emit('start'); await until(() => bots.every(b => b.st.race?.stage === 'play'), 'départ');
+  for (const b of bots.slice(0, 2)) { for (let i = 0; i < 70 && b.me.alive; i++) { const [x, y, z] = b.pos, d = Math.hypot(x, z) || 1; b.move(x + (x / d) * 0.5, d > 13.5 ? y - 0.6 : y, z + (z / d) * 0.5); await sleep(48); } assert.equal(b.me.alive && b.st.phase === 'race' && b.st.race?.stage === 'play', false); }
+  await until(() => bots.every(b => b.res), 'résultats', 8000); assert.equal(bots[0].res!.rows[0].id, bots[2].st.you); assert.equal(bots[0].res!.rows[1].id, bots[1].st.you, 'le deuxième tombé est deuxième');
+  await until(() => bots.every(b => b.st.phase === 'lobby'), 'salon'); bots.forEach(b => b.res = undefined);
+  bots[0].s.emit('settings', { level: 'tour', rounds: 3, format: 'points' }); await sleep(80); bots[0].s.emit('start'); const seen = new Set<string>();
+  await until(() => { if (bots[0].st.race) seen.add(bots[0].st.race.level); return bots.every(b => b.res); }, 'tournoi', 40000); assert.equal(seen.size, 3); assert.ok(bots[0].res!.rows.every(r => r.detail!.includes('pts')));
+});
+
+test('culbute : poussette, déconnexion et reprise en pleine épreuve', async t => {
+  const { bots, code } = await setup(t, 3, { race: RACE, grace: 1 }, { game: 'race', level: 'murs', rounds: 1, format: 'elim' }); bots[0].s.emit('start'); await until(() => bots.every(b => b.st.race?.stage === 'play'), 'départ');
+  const [a, b] = bots; const tx = b.pos[0], tz = b.pos[2]; for (let i = 0; i < 40; i++) { const dx = tx - a.pos[0], dz = tz - a.pos[2], d = Math.hypot(dx, dz); if (d < 1.3) break; a.pos = [a.pos[0] + dx / d * 0.35, 0, a.pos[2] + dz / d * 0.35]; a.s.emit('move', [a.pos[0], 0, a.pos[2], Math.atan2(dx, dz), 0, a.n]); await sleep(48); }
+  a.s.emit('push'); await until(() => b.fx.some(f => f.k === 'knock'), 'poussé'); assert.ok(!bots[2].fx.some(f => f.k === 'knock'));
+  const id = b.st.you; b.s.disconnect(); await sleep(100); b.open(); assert.ok((await b.call('join', { code, back: true })).ok); await until(() => b.st.you === id && b.st.race && b.me.alive, 'reprise');
+  b.s.disconnect(); bots[2].s.disconnect(); await until(() => a.res, 'seul en jeu : fin de partie', 6000); assert.equal(a.res!.rows[0].id, a.st.you);
+});

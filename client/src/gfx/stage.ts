@@ -1,5 +1,6 @@
 // Scène 3D : ciel, lumière, carte, objets de décor instanciés.
 import * as THREE from 'three';
+import type { Level } from '../../../shared/race/engine.ts';
 import type { MapDef } from '../../../shared/maps/index.ts';
 import type { Floor } from '../../../shared/maps/types.ts';
 import type { Prim } from '../../../shared/prims.ts';
@@ -15,7 +16,7 @@ export class Stage {
   private mapRoot: THREE.Group | null = null; private mapId = ''; private sky: THREE.Mesh; private skyMat: THREE.ShaderMaterial;
   private inst: { mesh: THREE.InstancedMesh; line: THREE.InstancedMesh; idx: number[] }[] = []; private world: World | null = null; private clouds = new THREE.Group();
   private hl = new THREE.Mesh(new THREE.BufferGeometry(), glow); private tv: THREE.Mesh | null = null; private wobbling = false; private low = false;
-  private look = { dark: 0, fog: 0, disco: 0 }; private def!: MapDef;
+  private look = { dark: 0, fog: 0, disco: 0 }; private def!: Pick<MapDef, 'sky'>;
 
   constructor(canvas: HTMLCanvasElement) {
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
@@ -39,10 +40,15 @@ export class Stage {
     if (this.slow > 2.5) { this.slow = 0; this.level++; if (this.level === 3) this.sun.castShadow = false; this.resize(); }
   }
 
-  load(w: World) {
-    this.world = w; const m = w.map; this.def = m;
+  /** Décor d'une épreuve de la Culbute : mêmes matériaux, mais ni sol ni objets. */
+  loadRace(l: Level) {
+    this.world = null; this.clearDecor(); this.buildMap({ id: 'race:' + l.id, visuals: l.visuals, floors: [], interacts: [], sky: l.sky });
+  }
+  private clearDecor() { for (const i of this.inst) { this.scene.remove(i.mesh, i.line); i.mesh.dispose(); i.line.dispose(); } this.inst = []; this.hl.visible = false; }
+  private buildMap(m: Pick<MapDef, 'id' | 'visuals' | 'floors' | 'interacts' | 'sky'>) {
+    this.def = m;
     if (this.mapId !== m.id) {
-      if (this.mapRoot) this.scene.remove(this.mapRoot);
+      if (this.mapRoot) { this.scene.remove(this.mapRoot); this.mapRoot.traverse(o => { if (o instanceof THREE.Mesh) o.geometry.dispose(); }); } this.tv = null;
       this.mapId = m.id; this.mapRoot = new THREE.Group(); this.scene.add(this.mapRoot);
       // découpage en dalles : seules celles visibles à l'écran sont dessinées
       const tiles = new Map<string, Prim[]>(); for (const p of m.visuals) { const k = Math.floor(p.x / 20) + ',' + Math.floor(p.z / 20); tiles.set(k, [...(tiles.get(k) ?? []), p]); }
@@ -52,8 +58,9 @@ export class Stage {
       this.clouds.clear(); const cg = buildGeometry([{ k: 'sph', x: 0, y: 0, z: 0, w: 16, h: 7, d: 9, c: '#ffffff' }, { k: 'sph', x: 8, y: 0, z: 1, w: 11, h: 5, d: 8, c: '#ffffff' }, { k: 'sph', x: -8, y: 0, z: 0, w: 10, h: 4.4, d: 7, c: '#ffffff' }]);
       for (let i = 0; i < 9; i++) { const c = new THREE.Mesh(cg, new THREE.MeshBasicMaterial({ color: '#ffffff', fog: false })); const a = i * 0.7; c.position.set(Math.cos(a) * 125, 34 + (i * 7) % 22, Math.sin(a) * 125); c.lookAt(0, c.position.y, 0); this.clouds.add(c); }
     }
-    for (const i of this.inst) { this.scene.remove(i.mesh, i.line); i.mesh.dispose(); i.line.dispose(); }
-    this.inst = [];
+  }
+  load(w: World) {
+    this.world = w; this.buildMap(w.map); this.clearDecor();
     const by = new Map<string, number[]>(); w.decor.forEach((d, i) => by.set(d.type, [...(by.get(d.type) ?? []), i]));
     for (const [type, idx] of by) {
       const g = propGeo(type), mesh = new THREE.InstancedMesh(g, toon, idx.length), line = new THREE.InstancedMesh(g, ink, idx.length);

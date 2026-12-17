@@ -31,9 +31,9 @@ export function statsPanel() {
   const cell = (v: string | number, k: string) => h('div.stat', null, h('b', null, v), h('span', null, k));
   panel('Statistiques', h('div', null,
     h('div.lvl', null, h('b', null, `Niveau ${l.level}`), h('div.bar', null, h('i', { style: `width:${(100 * l.into) / l.need}%` })), h('span', null, `${l.into} / ${l.need} XP`)),
-    h('div.stats', null, cell(s.games, 'parties'), cell(pct(s.wins, s.games), 'victoires'), cell(s.winsProp, 'gagnées en Bidule'), cell(s.winsHunter, 'gagnées en Fouineur'), cell(s.finds, 'Bidules trouvés'), cell(s.missed, 'meubles agressés'), cell(s.transforms, 'transformations'), cell(t, 'caché au total')),
+    h('div.stats', null, cell(s.games, 'parties'), cell(pct(s.wins, s.games), 'victoires'), cell(s.winsProp, 'gagnées en Bidule'), cell(s.winsHunter, 'gagnées en Fouineur'), cell(s.winsRace, 'Culbutes gagnées'), cell(s.finds, 'Bidules trouvés'), cell(s.missed, 'meubles agressés'), cell(s.transforms, 'transformations'), cell(t, 'caché au total')),
     h('h3', null, 'Dernières parties'),
-    profile.history.length ? h('ul.hist', null, profile.history.slice(0, 8).map(g => h('li', null, h('b.' + (g.won ? 'w' : 'l'), null, g.won ? 'Gagné' : 'Perdu'), h('span', null, `${g.mode}, ${g.role === 'prop' ? 'Bidule' : 'Fouineur'}`), h('em', null, g.award), h('span.xp', null, `+${g.xp}`)))) : h('p.note', null, 'Rien pour l’instant. Ta première partie s’affichera ici.')));
+    profile.history.length ? h('ul.hist', null, profile.history.slice(0, 8).map(g => h('li', null, h('b.' + (g.won ? 'w' : 'l'), null, g.won ? 'Gagné' : 'Perdu'), h('span', null, `${g.mode}, ${g.role === 'prop' ? 'Bidule' : g.role === 'runner' ? 'coureur' : 'Fouineur'}`), h('em', null, g.award), h('span.xp', null, `+${g.xp}`)))) : h('p.note', null, 'Rien pour l’instant. Ta première partie s’affichera ici.')));
 }
 
 export function settingsPanel(quality: () => void, onclose?: () => void) {
@@ -51,8 +51,9 @@ export const controls = (role?: string) => {
   const misc = [r('1 à 4', 'Emotes'), r('Entrée', 'Discuter'), r('Tab', 'Voir les joueurs'), r('Échap', 'Menu')];
   return h('div.controls', null, h('ul', null, both, misc), role !== 'hunter' && h('div', null, h('h3', null, 'Bidule'), h('ul', null, prop)), role !== 'prop' && h('div', null, h('h3', null, 'Fouineur'), h('ul', null, hunt)));
 };
+export const raceControls = () => { const r = (k: string, t: string) => h('li', null, h('kbd', null, k), h('span', null, t)); return h('div.controls', null, h('ul', null, r(moveKeys(), 'Courir'), r('Espace', 'Sauter'), r('Souris', 'Regarder'), r(keyName('KeyE') + ' ou Maj', 'Plonger : un bond en avant, même en l’air')), h('ul', null, r('Clic', 'Pousser le coureur devant toi'), r('1 à 4', 'Emotes'), r('Entrée', 'Discuter'), r('Tab', 'Classement'))); };
 export function helpPanel() {
-  panel('Comment jouer', h('div', null,
+  panel('Comment jouer', h('div', null, h('h3', null, 'La Grande Culbute'), h('p', null, 'Des épreuves à la suite : des courses d’obstacles et des arènes de survie. En élimination, seuls les meilleurs passent à l’épreuve suivante. Aux points, tout le monde joue jusqu’au bout.'), raceControls(), h('h3', null, 'Prop Hunt'),
     h('p', null, h('b.prop', null, 'Les Bidules'), ' se changent en n’importe quel objet, même un frigo ou un lit, et tentent de passer pour du mobilier. Un gros objet encaisse mieux, un petit se cache mieux. Attention : ils couinent tout seuls, de plus en plus souvent, et une bulle s’affiche au-dessus d’eux.'),
     h('p', null, h('b.hunter', null, 'Les Fouineurs'), ' ont un lance-ventouse. Chaque vrai meuble touché leur coûte de l’énergie ; à zéro, ils s’évanouissent 7 secondes. Des flèches leur montrent d’où viennent les couinements.'), controls()));
 }
