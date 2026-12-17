@@ -13,7 +13,7 @@ shared/            code commun au client et au serveur
 server/
   app.ts           HTTP, connexions, recherche de salon, limite de débit
   room.ts          un salon : rôles, chrono, vérifications, tirs, victoire
-  race.ts          tournoi de la Culbute : épreuves, chutes, arrivées, qualifications
+  race.ts          tournoi de la Culbute : courses, chutes, arrivées, points
   jokes.ts         messages d'élimination et titres de fin de partie
 client/src/
   game.ts          simulation locale, caméra, interpolation

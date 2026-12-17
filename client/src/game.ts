@@ -67,7 +67,7 @@ export class Game {
   }
   pos([x, y, z, n, soft]: [number, number, number, number, boolean]) {
     this.corr = n; this.srv = { x, y, z };
-    if (soft && Math.hypot(x - this.b.x, y - this.b.y, z - this.b.z) < 1) return; // transformation en mouvement : pas d'à-coup
+    if (soft && Math.hypot(x - this.b.x, y - this.b.y, z - this.b.z) < 3.5) return; // transformation en mouvement : pas d'à-coup
     const far = Math.hypot(x - this.b.x, z - this.b.z) > 6; Object.assign(this.b, { x, y, z, vx: 0, vy: 0, vz: 0 }); this.prev = { x, y, z };
     if (far) { this.yaw = Math.atan2(x - 2, z - 2); this.pitch = -0.2; }
   }

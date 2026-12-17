@@ -53,7 +53,7 @@ export const controls = (role?: string) => {
 };
 export const raceControls = () => { const r = (k: string, t: string) => h('li', null, h('kbd', null, k), h('span', null, t)); return h('div.controls', null, h('ul', null, r(moveKeys(), 'Courir'), r('Espace', 'Sauter'), r('Souris', 'Regarder'), r(keyName('KeyE') + ' ou Maj', 'Plonger : un bond en avant, même en l’air')), h('ul', null, r('Clic', 'Pousser le coureur devant toi'), r('1 à 4', 'Emotes'), r('Entrée', 'Discuter'), r('Tab', 'Classement'))); };
 export function helpPanel() {
-  panel('Comment jouer', h('div', null, h('h3', null, 'La Grande Culbute'), h('p', null, 'Des épreuves à la suite : des courses d’obstacles et des arènes de survie. En élimination, seuls les meilleurs passent à l’épreuve suivante. Aux points, tout le monde joue jusqu’au bout.'), raceControls(), h('h3', null, 'Prop Hunt'),
+  panel('Comment jouer', h('div', null, h('h3', null, 'La Grande Culbute'), h('p', null, 'Des courses d’obstacles à la suite. Dans un tournoi, tout le monde joue toutes les courses : plus tu arrives tôt, plus tu gagnes de points. Si tu tombes, tu repars du dernier drapeau.'), raceControls(), h('h3', null, 'Prop Hunt'),
     h('p', null, h('b.prop', null, 'Les Bidules'), ' se changent en n’importe quel objet, même un frigo ou un lit, et tentent de passer pour du mobilier. Un gros objet encaisse mieux, un petit se cache mieux. Attention : ils couinent tout seuls, de plus en plus souvent, et une bulle s’affiche au-dessus d’eux.'),
     h('p', null, h('b.hunter', null, 'Les Fouineurs'), ' ont un lance-ventouse. Chaque vrai meuble touché leur coûte de l’énergie ; à zéro, ils s’évanouissent 7 secondes. Des flèches leur montrent d’où viennent les couinements.'), controls()));
 }

@@ -21,7 +21,7 @@ export interface Level {
   /** rangées de portes : `real` portes s'ouvrent dans chaque rangée */ doors: { box: Box; row: number }[]; real: number[];
   tiles: Box[]; /** murs à trous qui avancent */ walls?: { x0: number; x1: number; z0: number; z1: number; speed: number };
   checkpoints: { z: number; y: number; at: [number, number, number]; w: number }[]; finish: Box | null;
-  start: (i: number) => [number, number, number]; killY: number; /** la marée monte : hauteur de départ et vitesse */ rise?: { y: number; speed: number; delay: number };
+  start: (i: number) => [number, number, number]; killY: number; /** la marée monte : hauteur de départ et vitesse */ rise?: { y: number; speed: number; delay: number; max: number }; /** marches où l'on réapparaît quand l'eau monte */ ledges?: Box[];
   /** ligne à suivre, utilisée par le test qui vérifie que l'épreuve est faisable */ route: [number, number][];
   sky: MapDef['sky']; pool: string; /** caméra de présentation */ view: { from: [number, number, number]; to: [number, number, number] };
 }
@@ -84,7 +84,7 @@ export function hazard(l: Level, t: number, p: Body): { vx: number; vy: number; 
   }
   return null;
 }
-export const waterAt = (l: Level, t: number) => (l.rise ? l.rise.y + Math.max(0, t - l.rise.delay) * l.rise.speed : l.killY);
+export const waterAt = (l: Level, t: number) => (l.rise ? Math.min(l.rise.max, l.rise.y + Math.max(0, t - l.rise.delay) * l.rise.speed) : l.killY);
 
 /** Répartition secrète des vraies portes (seul le serveur l'utilise). */
 export function realDoors(l: Level, seed: number): Set<number> {
@@ -92,5 +92,9 @@ export function realDoors(l: Level, seed: number): Set<number> {
   l.real.forEach((n, row) => { const ids = l.doors.map((d, i) => ({ d, i })).filter(q => q.d.row === row).map(q => q.i); while (n-- > 0 && ids.length) out.add(ids.splice(Math.floor(rnd() * ids.length), 1)[0]); });
   return out;
 }
-/** Nombre de qualifiés à l'issue de la manche r (0, 1, 2...) sur R, avec n joueurs au départ du tournoi. */
-export function qualifies(n: number, r: number, R: number) { return r >= R - 1 ? 1 : Math.max(Math.min(2, n), Math.round(n ** (1 - (r + 1) / R))); }
+
+/** Après une chute dans l'eau qui monte : la plus haute marche atteinte (moins une), ou la première encore au sec. */
+export function dryLedge(l: Level, reached: number, water: number): [number, number, number] {
+  const L = l.ledges!, dry = L.findIndex(b => b.y1 > water + 2.6), i = Math.min(L.length - 1, Math.max(dry < 0 ? L.length - 1 : dry, reached - 1, 0)), b = L[i];
+  return [(b.x0 + b.x1) / 2, b.y1, (b.z0 + b.z1) / 2];
+}

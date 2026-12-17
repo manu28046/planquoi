@@ -31,7 +31,8 @@ const clean = (v: unknown, n: number) => [...String(v ?? '').replace(/[\p{C}\s]+
 
 export class Room {
   phase: Phase = 'lobby'; host = 0; dead = false;
-  settings: Settings = { mode: 'classic', map: MAPS[0].id, duration: 180, hide: 25, hunters: 0, max: R.MAX_PLAYERS, events: false, public: false, game: 'hunt', level: 'tour', rounds: 3, format: 'elim' };
+  settings: Settings = { mode: 'classic', map: MAPS[0].id, duration: 180, hide: 25, hunters: 0, max: R.MAX_PLAYERS, events: false, public: false, game: 'hunt', level: 'tour', rounds: 5, survival: false };
+  private recent: string[] = []; // épreuves jouées récemment, évitées au tournoi suivant
   private race: RaceRun | null = null;
   private players: Player[] = []; private nextId = 1; private banned = new Set<string>();
   private seed = 1; private world: World; private mode: ModeDef = MODES[0];
@@ -134,8 +135,8 @@ export class Room {
     if (num(d.max)) s.max = Math.max(this.players.length, clampInt(d.max, 2, R.MAX_PLAYERS));
     if (d.game === 'hunt' || d.game === 'race') s.game = d.game;
     if (d.level === 'tour' || LEVELS.some(l => l.id === d.level)) s.level = d.level;
-    if ([1, 3, 5].includes(d.rounds)) s.rounds = d.rounds;
-    if (d.format === 'elim' || d.format === 'points') s.format = d.format;
+    if (R.RACE_ROUNDS.includes(d.rounds)) s.rounds = d.rounds;
+    if (typeof d.survival === 'boolean') s.survival = d.survival;
     if (typeof d.events === 'boolean') s.events = d.events;
     if (typeof d.public === 'boolean') s.public = d.public;
     this.dirty = true;
@@ -181,7 +182,7 @@ export class Room {
   private startRace(now: number) {
     this.decoys = []; this.toggles.clear(); this.event = null; this.blindUntil = 0; this.solo = this.players.length === 1; this.phase = 'race';
     for (const p of this.players) { p.st = emptyStats(); p.reviveAt = 0; p.koUntil = 0; p.form = 'blob'; p.hp = 0; p.agent = p.spare = false; p.alive = false; }
-    this.race = new RaceRun({ players: () => this.players, correct: p => this.correct(p as Player), fx: f => this.fx(f), say: t => this.say(t), changed: () => { this.dirty = true; }, flush: () => { if (this.race) { const n = Date.now(); for (const p of this.players) p.sock?.emit('state', this.view(p, n)); } }, finish: r => { this.io.to(this.code).emit('results', r); this.toLobby(); } }, { ...this.settings }, this.tm.race, now);
+    this.race = new RaceRun({ players: () => this.players, correct: p => this.correct(p as Player), fx: f => this.fx(f), say: t => this.say(t), changed: () => { this.dirty = true; }, flush: () => { if (this.race) { const n = Date.now(); for (const p of this.players) p.sock?.emit('state', this.view(p, n)); } }, finish: r => { this.io.to(this.code).emit('results', r); this.toLobby(); } }, { ...this.settings }, this.tm.race, this.recent);
     this.race.begin(now); this.dirty = true;
   }
   private hunterSpot(i: number): [number, number, number] { const [x, y, z] = this.world.map.hunterSpawn; return [x + ((i % 4) - 1.5) * 1.3, y, z + Math.floor(i / 4) * 1.3]; }
@@ -293,7 +294,7 @@ export class Room {
     p.lastMove = now; p.yaw = yaw % (Math.PI * 2); p.pitch = Math.max(-1.6, Math.min(1.6, pitch));
     const base = p.role === 'hunter' ? R.SPEED.hunter * (ev?.hunterSpeed ?? 1) : R.SPEED.prop * 1.6 * (now < p.dashUntil + 400 ? R.ABILITIES.dash.mult : 1);
     p.budget = Math.min(base * 0.7, p.budget + base * 1.15 * dt);
-    const dist = Math.hypot(x - p.x, z - p.z), { r, h } = this.dims(p), b = this.world.map.bounds;
+    const dist = Math.hypot(x - p.x, z - p.z), dm = this.dims(p), h = dm.h, r = p.role === 'hunter' ? Math.min(dm.r, 0.28) : dm.r, b = this.world.map.bounds; // Fouineur : marge, il peut changer de taille en route
     const grav = ev?.gravity ?? (this.event ? 1 : 0.6); // tolérance juste après la gravité lunaire
     const bad = dist > p.budget || x < b.x0 || x > b.x1 || z < b.z0 || z > b.z1 || y < -0.2
       || y > p.groundY + (12.5 ** 2) / (2 * R.GRAVITY * grav) + 1 // 12,5 = vitesse maximale d'un rebond (lit, trampoline)
@@ -307,7 +308,7 @@ export class Room {
     if (this.world.boxes.some(q => hits(q, x, y - 0.12, z, r, 0.2))) p.groundY = y;
   }
   /** Remet le joueur à la position connue du serveur (soft : le client peut garder la sienne si elle est toute proche). */
-  private correct(p: Player, soft = false) { p.corr++; p.budget = 1; p.lastMove = Date.now(); p.sock?.emit('pos', [r3(p.x), r3(p.y), r3(p.z), p.corr, soft]); }
+  private correct(p: Player, soft = false) { p.corr++; p.budget = soft ? 4 : 1; p.lastMove = Date.now(); p.sock?.emit('pos', [r3(p.x), r3(p.y), r3(p.z), p.corr, soft]); }
   private refit(p: Player) { const { r, h } = this.dims(p), s = unstick(this.world.boxes, p.x, p.y, p.z, r, h); if (s && (s.x !== p.x || s.z !== p.z || s.y !== p.y)) { Object.assign(p, s); this.correct(p); } }
 
   // ───────── Bidules ─────────
@@ -336,7 +337,8 @@ export class Room {
     const ratio = p.hp / this.maxHp(p);
     if (PROPS[type].hit && !PROPS[p.form]?.hit) p.yaw = 0;
     p.form = type; p.hp = Math.max(1, Math.round(ratio * PROPS[type].hp)); p.st.transforms++; this.dirty = true;
-    Object.assign(p, spot); this.correct(p, true);
+    const still = Math.hypot(spot.x - p.x, spot.y - p.y, spot.z - p.z) < (PROPS[type].hit ? 0.05 : 1.5); // à peine décalé : le joueur garde sa course et se dégage lui-même, sans à-coup malgré la latence
+    Object.assign(p, spot); this.correct(p, still);
     this.fxSeen(p, { k: 'form', id: p.id, type });
   }
   /** Mode Roulette : forme imposée, parmi les objets présents sur la carte et qui tiennent à cet endroit. */

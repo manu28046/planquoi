@@ -47,7 +47,7 @@ export class RaceGame {
     if (f.k === 'door') { const d = this.doorObj[f.i]; if (!d) return; if (f.open) { if (d.fall < 0) d.fall = 0; F.confetti(f.x, f.y + 1.5, f.z, 26, 0.7); sfx.form(f); } else { d.shake = 0.5; sfx.hurt(f); } }
     if (f.k === 'push') { const e = this.ents.get(f.id); if (e) { e.av.hurt(); F.poof(e.x + Math.sin(e.yaw), e.y + 0.2, e.z + Math.cos(e.yaw), CREAM, 6, 0.3); sfx.shot(mine(f.id) ? undefined : e); } if (f.to) { const q = this.ents.get(f.to); if (q) F.text('BOUM !', q.x, q.y + 1.7, q.z, '#ff5a3c', 0.9); } }
     if (f.k === 'knock') { this.knock({ vx: f.vx, vy: f.vy, vz: f.vz }); const by = this.st?.players.find(p => p.id === f.by); if (by) this.h.hint(`${by.name} t’a poussé !`, 'bad', 1800); }
-    if (f.k === 'splash') { F.poof(f.x, f.y, f.z, this.level?.pool ?? '#fff', 22, 0.9); F.ring(f.x, f.y + 0.3, f.z, 5, '#ffffff'); F.text('PLOUF !', f.x, f.y + 2.5, f.z, '#7fd4ff', 1.5, false); sfx.toggle('flush', true, mine(f.id) ? undefined : f); if (mine(f.id)) { this.shake = 0.6; if (f.out) this.h.hint('Tombé ! Clique pour suivre les autres.', 'bad', 3500); } }
+    if (f.k === 'splash') { F.poof(f.x, f.y, f.z, this.level?.pool ?? '#fff', 22, 0.9); F.ring(f.x, f.y + 0.3, f.z, 5, '#ffffff'); F.text('PLOUF !', f.x, f.y + 2.5, f.z, '#7fd4ff', 1.5, false); sfx.toggle('flush', true, mine(f.id) ? undefined : f); if (mine(f.id)) { this.shake = 0.6; this.h.hint(f.out ? 'Tombé ! Clique pour suivre les autres.' : 'Plouf ! Tu repars du dernier point.', 'bad', f.out ? 3500 : 1600); } }
     if (f.k === 'arrive') { const e = this.ents.get(f.id); if (e) F.confetti(e.x, e.y, e.z, 60, 1.1); if (mine(f.id)) { sfx.win(); this.h.banner(f.place === 1 ? 'PREMIER !' : `${f.place}e !`, 'Arrivée franchie. Clique pour suivre les autres.', 2600); } }
     if (f.k === 'check') { sfx.go(); this.h.hint('Point de passage !', 'good', 1400); }
     if (f.k === 'emote') { const e = this.ents.get(f.id); if (e) { e.pose.emote = f.n; e.pose.emoteT = 2.4; } }
@@ -95,8 +95,9 @@ export class RaceGame {
     const act = this.locked && play && this.stun <= 0; let ix = 0, iz = 0; if (act) { ix = +(keys.has('KeyD') || keys.has('ArrowRight')) - +(keys.has('KeyA') || keys.has('ArrowLeft')); iz = +(keys.has('KeyS') || keys.has('ArrowDown')) - +(keys.has('KeyW') || keys.has('ArrowUp')); }
     const now = this.net().now(), boxes: Box[] = l.solids.concat(dyn.map(d => d.b)); l.tiles.forEach((q, i) => { const at = this.tileObj[i].at; if ((!at || now < at) && Math.abs(q.y1 - b.y) < 4 && Math.abs(q.x0 + 1.6 - b.x) < 4 && Math.abs(q.z0 + 1.6 - b.z) < 4) boxes.push(q); }); this.doorObj.forEach(d => { if (d.fall < 0) boxes.push(d.box); });
     // transporté par la plateforme sous les pieds
+    this.prev = { x: b.x, y: b.y, z: b.z };
     if (this.carry) { const n = dyn.find(d => d.m && d.m === this.carry!.m); if (n) { b.x += n.b.x0 - this.carry.b.x0; b.y += n.b.y1 - this.carry.b.y1; b.z += n.b.z0 - this.carry.b.z0; } }
-    this.prev = { x: b.x, y: b.y, z: b.z }; this.stun -= FIX; this.immune -= FIX; this.dive -= FIX;
+    this.stun -= FIX; this.immune -= FIX; this.dive -= FIX;
     const L = Math.hypot(ix, iz) || 1, sn = Math.sin(this.yaw), cs = Math.cos(this.yaw), tx = ((ix * cs + iz * sn) / L) * RUN.speed, tz = ((-ix * sn + iz * cs) / L) * RUN.speed;
     const k = Math.min(1, FIX * (this.stun > 0 ? (b.ground ? 3 : 0.4) : this.dive > 0 ? (b.ground ? 2 : 0.6) : b.on?.slip ? 1.5 : b.ground ? 12 : 4.5)); b.vx += (tx - b.vx) * k; b.vz += (tz - b.vz) * k;
     this.coyote = b.ground ? 0.1 : this.coyote - FIX; this.jumpBuf = act && keys.has('Space') ? 0.1 : this.jumpBuf - FIX;
@@ -124,7 +125,7 @@ export class RaceGame {
     for (const [id, e] of this.ents) {
       const p = s.players.find(q => q.id === id), oy = e.y, ox = e.x, oz = e.z; if (!p) { e.av.root.visible = false; continue; }
       if (id === s.you && run) { e.x = lerp(this.prev.x, b.x); e.y = lerp(this.prev.y, b.y); e.z = lerp(this.prev.z, b.z); e.yaw = this.model; e.st = this.stun > 0 ? 2 : this.dive > 0 ? 1 : 0; e.pose.speed = Math.hypot(b.vx, b.vz); e.pose.ground = b.ground; e.pose.vy = b.vy; }
-      else { this.interp(e, rt); const v = Math.hypot(e.x - ox, e.z - oz) / Math.max(dt, 0.001), vy = (e.y - oy) / Math.max(dt, 0.001); e.pose.speed = v > 30 ? 0 : e.pose.speed + (v - e.pose.speed) * 0.35; e.pose.vy = vy; e.pose.ground = Math.abs(vy) < 0.8; }
+      else { this.interp(e, rt); this.ride(e, T); const v = Math.hypot(e.x - ox, e.z - oz) / Math.max(dt, 0.001), vy = (e.y - oy) / Math.max(dt, 0.001); e.pose.speed = v > 30 ? 0 : e.pose.speed + (v - e.pose.speed) * 0.35; e.pose.vy = vy; e.pose.ground = Math.abs(vy) < 0.8; }
       this.show(e, p, dt, r.stage === 'outro' && r.done.includes(id));
     }
     this.animate(T, dt); this.camera(dt, T);
@@ -132,6 +133,11 @@ export class RaceGame {
     if (r.stage === 'intro') { const k = Math.ceil(-T); if (k <= 3 && k >= 1 && k < this.beep) { this.beep = k; sfx.tick(); this.h.banner(String(k), '', 700); } } else if (r.stage === 'play' && this.beep > 0) { this.beep = 0; sfx.go(); if (T < 2) this.h.banner('GO !', '', 900); }
   }
   private interp(e: Ent, t: number) { const B = e.buf; if (!B.length) return; let i = B.length - 1; while (i > 0 && B[i][0] > t) i--; const a = B[i], c = B[i + 1] ?? a, k = c === a ? 0 : Math.min(1, Math.max(0, (t - a[0]) / (c[0] - a[0]))), far = Math.hypot(c[1] - a[1], c[3] - a[3]) > 4 || Math.abs(c[2] - a[2]) > 6, q = far ? Math.round(k) : k; e.x = a[1] + (c[1] - a[1]) * q; e.y = a[2] + (c[2] - a[2]) * q; e.z = a[3] + (c[3] - a[3]) * q; e.yaw = a[4] + Math.atan2(Math.sin(c[4] - a[4]), Math.cos(c[4] - a[4])) * k; e.st = a[5]; }
+  /** Les autres sont affichés avec un léger retard : on les recale sur la plateforme mobile qui les porte, sinon ils flottent à côté. */
+  private ride(e: Ent, T: number) {
+    const t0 = T - DELAY / 1000;
+    for (const m of this.level!.movers) if (m.k === 'plat') { const a = platOff(m, t0), q = shift(m.box, a[0], a[1], a[2]); if (Math.abs(q.y1 - e.y) < 0.35 && e.x > q.x0 - 0.4 && e.x < q.x1 + 0.4 && e.z > q.z0 - 0.4 && e.z < q.z1 + 0.4) { const n = platOff(m, T); e.x += n[0] - a[0]; e.y += n[1] - a[1]; e.z += n[2] - a[2]; return; } }
+  }
   private show(e: Ent, p: PlayerView, dt: number, party: boolean) {
     const o = e.av.root; e.av.set(p.look, 'none', 'blob'); o.visible = true; o.position.set(e.x, e.y, e.z); o.rotation.y = e.yaw; o.scale.setScalar(1);
     e.pose.t = this.t; e.pose.ko = e.st === 2; e.pose.dash = e.st === 1; if (party) { e.pose.emote = 0; e.pose.emoteT = 0.5; } e.pose.emoteT = Math.max(0, e.pose.emoteT - dt); e.av.animate(dt, e.pose);

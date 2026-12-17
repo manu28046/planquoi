@@ -27,6 +27,8 @@ export const SQUEAK = { start: 21, end: 8, /** distance à laquelle les Fouineur
 export const SQUEAK_WORDS = ['POUET !', 'COIN COIN !', 'PROUT !', 'HIHIHI !', 'YOUHOU !', 'TADAAA !', 'PFUIIIT !', 'BURP !'];
 
 export const DURATIONS = [120, 180, 240, 300];
+/** Nombre de courses d'un tournoi de la Culbute. */
+export const RACE_ROUNDS = [3, 5, 9];
 export const HIDE_TIMES = [15, 25, 40];
 export const RECONNECT_GRACE = 45; // secondes
 

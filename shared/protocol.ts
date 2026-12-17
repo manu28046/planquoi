@@ -3,7 +3,7 @@ export interface Look { color: number; hat: number; face: number }
 export type Role = 'prop' | 'hunter' | 'runner' | 'none';
 export type Phase = 'lobby' | 'hide' | 'hunt' | 'end' | 'race';
 export interface Settings { mode: string; map: string; duration: number; hide: number; hunters: number; max: number; events: boolean; public: boolean;
-  /** jeu choisi */ game: 'hunt' | 'race'; /** Culbute : 'tour' (tournoi) ou une épreuve précise */ level: string; rounds: number; format: 'elim' | 'points' }
+  /** jeu choisi */ game: 'hunt' | 'race'; /** Culbute : 'tour' (tournoi) ou une épreuve précise */ level: string; rounds: number; /** ajouter des épreuves de survie au tournoi */ survival: boolean }
 
 export interface PlayerView { id: number; name: string; look: Look; level: number; role: Role; alive: boolean; ko: boolean; form: string; online: boolean; wins: number }
 export interface DecoyView { id: number; type: string; x: number; y: number; z: number; yaw: number }
@@ -14,9 +14,9 @@ export interface RoomView {
   solo: boolean; players: PlayerView[]; decoys: DecoyView[]; me: MeView; toggles: number[]; race: RaceView | null;
 }
 export interface RaceView {
-  round: number; rounds: number; level: string; seed: number; stage: 'intro' | 'play' | 'outro'; format: 'elim' | 'points';
+  round: number; rounds: number; level: string; seed: number; stage: 'intro' | 'play' | 'outro';
   /** départ de l'épreuve (ms serveur) : tous les obstacles bougent en fonction de ce temps */ t0: number; until: number;
-  /** places qualificatives */ target: number; done: number[]; out: number[]; playing: number[]; points: [number, number][];
+  /** coureurs au départ */ target: number; done: number[]; out: number[]; playing: number[]; /** total de chacun, et points gagnés dans la dernière épreuve */ points: [number, number][]; gain: [number, number][];
   tiles: [number, number][]; doors: number[];
 }
 /** [id, x, y, z, yaw, pitch] */

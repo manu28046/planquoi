@@ -3,7 +3,7 @@
 Party game cartoon multijoueur, jouable dans le navigateur, de 2 à 12 joueurs. Deux jeux dans le même salon :
 
 - **Prop Hunt** : 7 cartes, 8 modes, tous les objets et meubles sont des déguisements possibles.
-- **La Grande Culbute** : 7 épreuves (courses d'obstacles et survie), en tournoi par élimination ou aux points.
+- **La Grande Culbute** : 9 courses d'obstacles et 3 épreuves de survie. Le tournoi enchaîne 3, 5 ou 9 courses aux points, sans élimination.
 
 ## Lancer sur ton ordinateur
 
